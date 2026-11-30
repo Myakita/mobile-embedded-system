@@ -100,6 +100,10 @@ git push origin :refs/tags/full-1                  # удалить тег по�
   ни для одного из трёх модулей не находит их вообще. Джоба идёт с `continue-on-error: true` —
   `linux-modules-extra-$(uname -r)` на раннере может разойтись с ядром сразу после обновления
   образа, и это не должно портить `full`, пока не станет ясно, что нестабильность реальная.
+  Обратная сторона: с 2026-11-02 `ubuntu-latest` стал `ubuntu-26.04`, у его azure-ядра пакета
+  `linux-modules-extra-*` нет вовсе (все три модуля лежат в `linux-modules-*`), `apt-get install`
+  падал с кодом 100, а run оставался зелёным четыре недели. Теперь `-extra` ставится, только если
+  `apt-cache show` его находит.
 - **`stand`** — `make stand` (`emulator/stand/smoke.sh`): поднимает `eclipse-mosquitto` с TLS
   (самоподписанный CA, генерируется заново при каждом запуске в `generated/`, не коммитится) и ACL
   (у пользователя `authorized` есть `mes/smoke/#`, у `stranger` нет ничего). Конфиг брокера, ACL,

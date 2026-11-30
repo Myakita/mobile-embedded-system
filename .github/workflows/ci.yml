@@ -56,6 +56,14 @@ jobs:
       - name: Build and test
         run: make build test
 
+      # Ubuntu 26.04's apparmor package confines /usr/sbin/mosquitto to /etc/mosquitto, so it cannot
+      # open the stand's generated config under the workspace ("Unable to open config file").
+      - name: Unconfine mosquitto
+        run: |
+          if [ -f /etc/apparmor.d/mosquitto ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/mosquitto
+          fi
+
       # edge on the runner against a throwaway TLS broker; scenarios in tests/e2e, see docs/TESTING.md.
       - name: Integration scenarios
         run: make e2e

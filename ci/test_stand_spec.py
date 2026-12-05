@@ -55,7 +55,7 @@ def send(data, port="sensor"):
 def line_for(data, root=ROOT, kind="telemetry"):
     dest = struct.unpack_from("<Q", data, 29)[0]
     serial = struct.unpack_from("<Q", data, 13)[0]
-    return f"{root}/{kind}/to/{dest:016X}/from/{serial:016X} {data.hex()}"
+    return f"{root}/{kind}/to/{dest:016X}/from/{serial:016X} {int(kind == 'command')} {data.hex()}"
 
 
 class ExpectedLines(unittest.TestCase):
@@ -64,13 +64,13 @@ class ExpectedLines(unittest.TestCase):
         data = frame()
         self.assertEqual(
             stand.expected_lines({"events": [send(data)]}, ROOT),
-            ["mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 " + data.hex()])
+            ["mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 0 " + data.hex()])
 
     def test_real_e2e_01_scenario_message_event(self):
         """UT-CI-02 события message (wireHex) из tests/e2e/E2E-01-telemetry.json | ровно одна строка, payload = wireHex, топик .../telemetry/to/000000007A831204/from/0000000019AA0221 | успешный"""
         scenario = stand.cli.load_json(str(REPO / "tests" / "e2e" / "E2E-01-telemetry.json"))
         self.assertEqual(stand.expected_lines(scenario, ROOT),
-                         [f"{ROOT}/telemetry/to/000000007A831204/from/0000000019AA0221 {E2E_HEX}"])
+                         [f"{ROOT}/telemetry/to/000000007A831204/from/0000000019AA0221 0 {E2E_HEX}"])
 
     def test_command_frame_topic_uses_command(self):
         """UT-CI-03 кадр 54 байта, messageType=1 (COMMAND) | топик содержит '/command/to/', а не '/telemetry/' | успешный"""
@@ -153,7 +153,7 @@ class ExpectedLines(unittest.TestCase):
         data = frame(dest=0xAB, serial=0xCD)
         event = {"action": "uart.send", "port": "sensor", "hex": data.hex().upper()}
         line = stand.expected_lines({"events": [event]}, ROOT)[0]
-        self.assertEqual(line.split(" ", 1)[1], data.hex())
+        self.assertEqual(line.split()[2], data.hex())
 
     def test_event_without_payload_is_a_cli_error(self):
         """UT-CI-20 uart.send без hex/text/message | исключение cli.CliError | отрицательный"""
@@ -682,7 +682,7 @@ class MainEntryPoint(unittest.TestCase):
             if isinstance(result, Exception):
                 raise result
             (out / path.stem).mkdir(parents=True, exist_ok=True)
-            (out / path.stem / "received.txt").write_text("t/x 00\n")
+            (out / path.stem / "received.txt").write_text("t/x 0 00\n")
             return result
 
         with mock.patch.dict(os.environ, environ), \

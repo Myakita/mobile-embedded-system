@@ -29,10 +29,11 @@ public:
     // config.user is set. Returns true after the broker's CONNACK, false on a refusal or after `timeout`.
     bool open(const BrokerConfig& config, std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
-    // QoS 1: returns true once the broker acknowledged the message.
+    // QoS 0 completes after socket send, QoS 1 after the broker acknowledges the message.
     bool publish(const std::string& topic,
                  const uint8_t* data,
                  std::size_t size,
+                 int qos,
                  std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
     void close();

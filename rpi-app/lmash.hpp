@@ -8,6 +8,9 @@
 // needs to route a frame are read here; the payload is forwarded untouched.
 constexpr std::size_t LMASH_V1_SIZE = 54;
 
+// After lmash_topic validates the frame, select the transport QoS for its message type.
+int lmash_qos(const uint8_t* frame);
+
 // MQTT topic for one frame, the same scheme as the Android app's MqttTopicBuilder:
 //   <root>/<telemetry|command>/to/<destinationId %016X>/from/<deviceSerial %016X>
 // Rejects a frame of the wrong size, a version other than 1 or an unknown messageType; `error`

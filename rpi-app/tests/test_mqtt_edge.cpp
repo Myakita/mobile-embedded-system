@@ -26,14 +26,14 @@ void publish_before_open_fails()
 {
     Mqtt mqtt;
     const uint8_t byte = 1;
-    CHECK(!mqtt.publish("t/telemetry/to/0/from/0", &byte, 1));
+    CHECK(!mqtt.publish("t/telemetry/to/0/from/0", &byte, 1, 0));
     CHECK_EQ(mqtt.last_error(), std::string("MQTT client is not open"));
 }
 
 void publish_empty_payload_before_open_fails()
 {
     Mqtt mqtt;
-    CHECK(!mqtt.publish("t", nullptr, 0));
+    CHECK(!mqtt.publish("t", nullptr, 0, 1));
     CHECK_EQ(mqtt.last_error(), std::string("MQTT client is not open"));
 }
 
@@ -58,7 +58,7 @@ void publish_after_failed_open_still_fails()
     Mqtt mqtt;
     CHECK(!mqtt.open(config_with_cafile("/nonexistent/ca.crt"), std::chrono::milliseconds(200)));
     const uint8_t byte = 1;
-    CHECK(!mqtt.publish("t", &byte, 1));
+    CHECK(!mqtt.publish("t", &byte, 1, 0));
     CHECK_EQ(mqtt.last_error(), std::string("MQTT client is not open"));
 }
 } // namespace

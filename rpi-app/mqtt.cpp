@@ -109,6 +109,7 @@ bool Mqtt::open(const BrokerConfig& config, std::chrono::milliseconds timeout)
 bool Mqtt::publish(const std::string& topic,
                    const uint8_t* data,
                    std::size_t size,
+                   int qos,
                    std::chrono::milliseconds timeout)
 {
     if (mosq_ == nullptr)
@@ -117,7 +118,7 @@ bool Mqtt::publish(const std::string& topic,
         return false;
     }
     int mid = 0;
-    const int rc = mosquitto_publish(mosq_, &mid, topic.c_str(), static_cast<int>(size), data, 1, false);
+    const int rc = mosquitto_publish(mosq_, &mid, topic.c_str(), static_cast<int>(size), data, qos, false);
     if (rc != MOSQ_ERR_SUCCESS)
     {
         last_error_ = std::string("publish: ") + mosquitto_strerror(rc);
@@ -126,7 +127,7 @@ bool Mqtt::publish(const std::string& topic,
     std::unique_lock<std::mutex> lock(mutex_);
     if (!changed_.wait_for(lock, timeout, [this, mid] { return acked_mid_ == mid; }))
     {
-        last_error_ = "publish: no PUBACK within " + std::to_string(timeout.count()) + " ms";
+        last_error_ = "publish: completion timed out after " + std::to_string(timeout.count()) + " ms";
         return false;
     }
     last_error_.clear();

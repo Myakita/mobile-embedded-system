@@ -155,7 +155,7 @@ private:
         {
             std::fprintf(stderr, "edge: dropped frame: %s\n", error.c_str());
         }
-        else if (!mqtt_.publish(topic, frame, LMASH_V1_SIZE))
+        else if (!mqtt_.publish(topic, frame, LMASH_V1_SIZE, lmash_qos(frame)))
         {
             std::fprintf(stderr, "edge: publish failed: %s\n", mqtt_.last_error().c_str());
         }

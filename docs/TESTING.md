@@ -19,7 +19,7 @@
 |---|---|---|---|
 | IP-1 | мок → `emulator/cli.py` | сценарий JSON, кодек `emulator/lmash_v1.py`, сверка `wireHex` с `protocol/vectors/` | есть (`emulator/tests/test_cli.py`) |
 | IP-2 | `cli.py` → edge | 54 байта LMash v1 через pty (в образе — дополнительный serial QEMU на порту `0x2e8`) | есть: `EDGE=host` и `EDGE=qemu` |
-| IP-3 | edge → брокер | MQTT 8883, TLS, логин, QoS 1; топик `<root>/<path>/telemetry/to/<dst>/from/<src>` как в `MqttTopicBuilder` приложения | есть (`rpi-app/`, #22) |
+| IP-3 | edge → брокер | MQTT 8883, TLS, логин, QoS 0 для TELEMETRY и QoS 1 для COMMAND; топик `<root>/<path>/telemetry/to/<dst>/from/<src>` как в `MqttTopicBuilder` приложения | есть (`rpi-app/`, #22) |
 | IP-4 | брокер → приложение | подписка приложения, разбор пакета (`LMashPayload`) | есть (`stand.yml`, #26) |
 | IP-5 | приложение → брокер → edge | COMMAND в обратную сторону | вне объёма этого этапа |
 
@@ -97,7 +97,7 @@ CAN, I²C и GPIO у `cli.py` есть как самостоятельные и�
 build/stand/junit.xml            один <testcase> на сценарий
 build/stand/<ID>/emu.log         вывод cli.py run, в конце — stdout edge (в режиме qemu — консоль гостя)
 build/stand/<ID>/broker.log      лог mosquitto
-build/stand/<ID>/expected.txt    что брокер должен увидеть: строки «топик payload-hex»
+build/stand/<ID>/expected.txt    что брокер должен увидеть: строки «топик QoS payload-hex»
 build/stand/<ID>/received.txt    что принял подписчик, в том же виде
 ```
 

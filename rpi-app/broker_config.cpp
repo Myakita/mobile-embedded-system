@@ -54,6 +54,16 @@ bool assign(BrokerConfig& config, const std::string& key, const std::string& val
         }
         return true;
     }
+    if (key == "publish_topic")
+    {
+        if (value.empty() || value.find_first_of("+#") != std::string::npos)
+        {
+            error = "publish_topic must name an exact MQTT topic";
+            return false;
+        }
+        config.publish_topics.insert(value);
+        return true;
+    }
     std::string* target = nullptr;
     if (key == "host")
     {
@@ -109,6 +119,7 @@ bool check_required(const BrokerConfig& config, std::string& error)
 bool parse_broker_config(std::istream& in, BrokerConfig& config, std::string& error)
 {
     error.clear();
+    config.publish_topics.clear();
     std::string line;
     for (int number = 1; std::getline(in, line); ++number)
     {

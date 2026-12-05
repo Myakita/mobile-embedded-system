@@ -155,6 +155,10 @@ private:
         {
             std::fprintf(stderr, "edge: dropped frame: %s\n", error.c_str());
         }
+        else if (config_.publish_topics.count(topic) == 0)
+        {
+            std::fprintf(stderr, "edge: dropped frame: publish topic is not assigned to this device\n");
+        }
         else if (!mqtt_.publish(topic, frame, LMASH_V1_SIZE, lmash_qos(frame)))
         {
             std::fprintf(stderr, "edge: publish failed: %s\n", mqtt_.last_error().c_str());

@@ -57,6 +57,14 @@ PY
 stand_topics() {
   [[ "$TOPIC_ROOT" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ &&
      "$EDGE_DESTINATION" =~ ^[0-9A-F]{16}$ && "$EDGE_SERIAL" =~ ^[0-9A-F]{16}$ ]] || return 1
+  # With an Android snapshot, grant the configured pair only while the device
+  # owner belongs to the branch assigned by the stand administrator.
+  if [[ -n "${STAND_HIERARCHY_FILE:-}" ]]; then
+    local decision
+    decision="$(python3 "$STAND_DIR/hierarchy_access.py" "$STAND_HIERARCHY_FILE" \
+      "$TOPIC_ROOT" "${STAND_DEVICE_USER:?set the paired Android user ID}")" || return 1
+    [[ "$decision" == allow ]] || return 0
+  fi
   local kind
   for kind in telemetry command; do
     echo "$TOPIC_ROOT/$kind/to/$EDGE_DESTINATION/from/$EDGE_SERIAL"

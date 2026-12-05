@@ -20,7 +20,10 @@ def apply(db, request):
         status = "denied"
     elif op == "RETURN" and set(request) == {"id", "from", "to", "op"}:
         # RETURN only sets the local simulated instrument to its rest state.
-        db.execute("UPDATE sensor SET returned=1 WHERE returned=0")
+        if returned:
+            status = "already returned"
+        else:
+            db.execute("UPDATE sensor SET returned=1")
     elif op == "period" and set(request) == {"id", "from", "to", "op", "version", "seconds"}:
         v, sec = request["version"], request["seconds"]
         if type(v) != int or type(sec) != int or not 5 <= sec <= 300:

@@ -84,6 +84,37 @@ jobs:
         working-directory: mobile_app
         run: bash ./gradlew --no-daemon --stacktrace assembleDebug
 
+      # app-release.apk for the Release: the same pinned app, signed with the project key (secrets MES_*,
+      # ~/.mes-signing on the owner's machine). The stand itself keeps using the debug APK it was proven with.
+      # The certificate is checked against vars.MES_APK_CERT_SHA256 so a swapped key cannot slip in.
+      - name: Build and sign the release APK
+        env:
+          MES_KEYSTORE_B64: ${{ secrets.MES_KEYSTORE_B64 }}
+          MES_KEYSTORE_PASSWORD: ${{ secrets.MES_KEYSTORE_PASSWORD }}
+          MES_KEY_ALIAS: ${{ secrets.MES_KEY_ALIAS }}
+          MES_KEY_PASSWORD: ${{ secrets.MES_KEY_PASSWORD }}
+          MES_APK_CERT_SHA256: ${{ vars.MES_APK_CERT_SHA256 }}
+        run: |
+          if [ -z "$MES_KEYSTORE_B64" ]; then
+            echo "::warning::no signing secrets: the bundle has no app-release.apk"
+            exit 0
+          fi
+          (cd mobile_app && bash ./gradlew --no-daemon --stacktrace assembleRelease)
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          key="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$MES_KEYSTORE_B64" | base64 -d > "$key"
+          "$tools/zipalign" -f -p 4 mobile_app/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          mkdir -p build
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:MES_KEYSTORE_PASSWORD --ks-key-alias "$MES_KEY_ALIAS" \
+            --key-pass env:MES_KEY_PASSWORD --out build/app-release.apk "$RUNNER_TEMP/aligned.apk"
+          cert=$("$tools/apksigner" verify --print-certs build/app-release.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)
+          echo "app-release.apk certificate SHA-256: $cert" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$MES_APK_CERT_SHA256" ] && [ "$cert" != "$MES_APK_CERT_SHA256" ]; then
+            echo "::error::app-release.apk is signed by $cert, expected vars.MES_APK_CERT_SHA256=$MES_APK_CERT_SHA256"
+            exit 1
+          fi
+
       - name: Install stand dependencies
         timeout-minutes: 15
         run: |
@@ -116,6 +147,7 @@ jobs:
           mkdir -p build/stand-bundle
           cp build/yocto-image/bzImage build/yocto-image/rootfs.ext4.zst build/stand-bundle/
           cp mobile_app/app/build/outputs/apk/debug/app-debug.apk build/stand-bundle/
+          [ ! -f build/app-release.apk ] || cp build/app-release.apk build/stand-bundle/
           cp build/yocto-image/revisions.txt build/stand-bundle/image-revisions.txt
           {
             echo "system=$(git rev-parse HEAD)"

@@ -1,18 +1,49 @@
 name: release
 
-# Tag v* -> GitHub Release (prerelease) built from a stand-bundle that stand.yml already made.
-# The bundle is taken from stand.yml; this workflow builds nothing.
-# The tag must sit on the commit on which image.yml ran: stand.yml's bundle is checked against HEAD.
+# Tag v* -> GitHub Release built from a stand-bundle that stand.yml already made; this workflow builds
+# nothing. The tag must sit on the commit on which image.yml ran: stand.yml's bundle is checked against HEAD.
+#
+#   gate      ci.yml and full.yml are green on this very commit (full.yml runs on a `full-N` tag pushed
+#             to it), or there is no release at all.
+#   release   publishes a prerelease: the bundle, the image manifest of the image.yml run, junit.xml.
+#   rollback  boots the previous v* Release with the scenarios of ITS OWN tag (AC-12.4): the UART
+#             wire format may change between releases (1.0.0 added the K-1 frame), so new scenarios
+#             against an old image prove nothing. Green -> a tag without "-" (v1.0.0, not v1.0.0-rc1)
+#             leaves prerelease (without taking "Latest" from thermometer-v*).
 on:
   push:
     tags: ["v*"]
 
 permissions:
   contents: write
-  actions: read # download the bundle and report of a stand.yml run
+  actions: read # download the bundle and report of a stand.yml run, the manifest of an image.yml run
 
 jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: ci.yml and full.yml are green on this commit
+        run: |
+          fail=0
+          for workflow in ci.yml full.yml; do
+            ok=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq 'length')
+            if [ "$ok" = 1 ]; then
+              echo "$workflow: green on $GITHUB_SHA"
+            else
+              echo "::error::$workflow has no successful run on $GITHUB_SHA"
+              fail=1
+            fi
+          done
+          if [ "$fail" = 1 ]; then
+            echo "::error::push 'git tag full-N $GITHUB_SHA && git push origin full-N', wait for ci.yml and full.yml, then move this tag"
+            exit 1
+          fi
+
   release:
+    needs: gate
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}
@@ -38,22 +69,101 @@ jobs:
             exit 1
           fi
           echo "run=$found" >> "$GITHUB_OUTPUT"
+          echo "image_run=$(sed -n 's/^image_run=//p' release/revisions.txt)" >> "$GITHUB_OUTPUT"
 
-      - name: Download the stand report
+      - name: Download the stand report and the image manifest
         run: |
           gh run download "${{ steps.pick.outputs.run }}" -n stand-report -D report
+          gh run download "${{ steps.pick.outputs.image_run }}" -n yocto-boot -D boot
+          manifest=$(find boot -name '*.manifest' | head -n 1)
+          [ -n "$manifest" ] || { echo "::error::image.yml run ${{ steps.pick.outputs.image_run }} has no image manifest in yocto-boot"; exit 1; }
+          cp "$manifest" image.manifest
 
       - name: Verify the bundle
         run: |
           cd release
           sha256sum -c SHA256SUMS
-          for f in bzImage rootfs.ext4.zst app-debug.apk revisions.txt image-revisions.txt; do
+          for f in bzImage rootfs.ext4.zst app-debug.apk app-release.apk revisions.txt image-revisions.txt; do
             [ -s "$f" ] || { echo "::error::bundle has no $f"; exit 1; }
           done
           cd ..
           cp report/junit.xml junit.xml
-          sha256sum junit.xml > junit.xml.sha256
+          sha256sum junit.xml image.manifest > extras.sha256
+          grep -c ' ' image.manifest | xargs -I{} echo "image.manifest: {} packages" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Create the release
+      - name: Create the release (prerelease until rollback is green)
         run: |
-          gh release create "$GITHUB_REF_NAME" release/* junit.xml junit.xml.sha256 --prerelease --title "$GITHUB_REF_NAME" --notes-file release/revisions.txt
+          # docs/releases/<tag>.md, if present, says what the release contains and what it does not.
+          notes="docs/releases/$GITHUB_REF_NAME.md"
+          { [ ! -f "$notes" ] || { cat "$notes"; echo; }; echo '```'; cat release/revisions.txt; echo '```'; } > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* junit.xml image.manifest extras.sha256 \
+            --prerelease --title "$GITHUB_REF_NAME" --notes-file notes.md
+
+  rollback:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Find the previous v* release
+        id: previous
+        run: |
+          previous=$(gh release list --exclude-drafts --limit 50 --json tagName,createdAt \
+            --jq "[.[] | select(.tagName | startswith(\"v\")) | select(.tagName != \"$GITHUB_REF_NAME\")] | sort_by(.createdAt) | reverse | .[0].tagName // empty")
+          [ -n "$previous" ] || { echo "::error::no earlier v* release to roll back to"; exit 1; }
+          echo "previous v* release: $previous" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "tag=$previous" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.previous.outputs.tag }}
+          submodules: recursive
+
+      - name: Download the previous release
+        run: |
+          mkdir -p build/rollback
+          for f in bzImage rootfs.ext4.zst app-debug.apk revisions.txt image-revisions.txt SHA256SUMS; do
+            gh release download "${{ steps.previous.outputs.tag }}" -p "$f" -D build/rollback
+          done
+
+      - name: Install stand dependencies
+        timeout-minutes: 15
+        run: |
+          echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' |
+            sudo tee /etc/apt/apt.conf.d/99ci-retries >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients openssl qemu-system-x86 zstd
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Previous release, its own scenarios
+        env:
+          BUNDLE: build/rollback
+          ANDROID: skip
+          CI: "true"
+        run: bash ci/fullstand.sh
+
+      - name: Upload the rollback report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rollback-report
+          path: |
+            build/stand/junit.xml
+            build/stand/*/emu.log
+            build/stand/*/expected.txt
+            build/stand/*/received.txt
+          if-no-files-found: warn
+
+      # --latest=false: "Latest" stays on the thermometer stand's release (thermometer-v*), whose
+      # .../releases/latest/download/<zip> links students use; GitHub would move it here by default.
+      - name: Promote a final tag from prerelease to release
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          gh release edit "$GITHUB_REF_NAME" --prerelease=false --latest=false
+          echo "$GITHUB_REF_NAME: rollback to ${{ steps.previous.outputs.tag }} green, published as a release" >> "$GITHUB_STEP_SUMMARY"

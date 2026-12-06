@@ -20,7 +20,7 @@ CI не запускает. Ничего не блокирует техниче�
   `broker_config` и `lmash` — разбор конфига брокера и построение MQTT-топика по заголовку кадра;
   `telemetry_edge`, `broker_config_edge`, `lmash_edge` (ещё векторы из `protocol/vectors`) — граничные классы тех же
   функций; `mqtt_edge` — состояния клиента MQTT без брокера; `edge_bench_envelope` — `edge --bench-verify-aead`
-  на `tests/crypto/bench-envelope.json`, добавляется, только если фикстура на месте), затем
+  на `tests/crypto/bench-envelope.json`, добавляется, только если фикстура на месте; `edge_envelope_vectors` — то же на `protocol/vectors/envelope/aead-v1.json`), затем
   `make e2e`: сценарии `tests/e2e/*.json` с edge на раннере и настоящим брокером с TLS+ACL (см.
   [TESTING.md](TESTING.md)); если `SCENARIO` не задан и `EDGE` не `qemu`, `make e2e` запускает ещё `ci/stand_acl.py`.
   Лог и `junit.xml` — артефакт `e2e-host-logs`. Шагом после `make e2e` идёт `make bench`: чеки README 15.2
@@ -150,15 +150,26 @@ git push origin :refs/tags/full-1                  # удалить тег по�
 
 ## `release.yml` — GitHub Release по тегу `v*`
 
-До первого тега `v*` workflow не запускался. Тег должен стоять на коммите, для которого шёл `image.yml`. `release.yml`
-ничего не собирает: он берёт бандл из последних пяти успешных прогонов `stand.yml` и проверяет `SHA256SUMS`. Бандл подходит,
-только если `system=` в `revisions.txt` и в `image-revisions.txt` равен коммиту тега. Если подходящего нет, workflow падает
-с подсказкой: прогнать `image.yml` на этом коммите, дождаться `stand.yml`, переставить тег. Иначе публикуется prerelease
-с образом, APK, обоими `revisions.txt`, `SHA256SUMS` и `junit.xml` из `stand-report`.
+Тег должен стоять на коммите, для которого шёл `image.yml` (за ним `stand.yml`), и на котором зелёные `ci.yml` и
+`full.yml` (`git tag full-N <sha> && git push origin full-N`). Три джоба:
 
-## Дальше (не реализовано в этом заходе)
+- `gate` — успешные прогоны `ci.yml` и `full.yml` именно на коммите тега; иначе выпуска нет.
+- `release` — ничего не собирает: берёт бандл из последних пяти успешных `stand.yml`, у которого `system=` в
+  `revisions.txt` и в `image-revisions.txt` равен коммиту тега, проверяет `SHA256SUMS` и публикует **prerelease**:
+  образ, APK, оба `revisions.txt`, `SHA256SUMS`, `junit.xml` из `stand-report`, `image.manifest` (список пакетов
+  образа из `yocto-boot` того `image.yml`, что собрал образ) и `extras.sha256` на два последних. Текст выпуска —
+  `docs/releases/<тег>.md`, если он есть, плюс `revisions.txt`.
+- `rollback` — AC-12.4: берёт предыдущий `v*` Release, делает checkout **его** тега и гоняет его же сценарии
+  (`BUNDLE=… ANDROID=skip ci/fullstand.sh`, артефакт `rollback-report`). Скрипты своего тега обязательны: формат UART
+  между выпусками меняется (1.0.0 добавил рамку К-1), и новые сценарии на старом образе ничего не доказывают.
+  Зелёный откат переводит тег без дефиса (`v1.0.0`, но не `v1.0.0-rc1`) из prerelease в выпуск. Пометку Latest
+  он не забирает: она остаётся у учебного стенда `thermometer-v*`, на чьи `releases/latest/download/…` ссылаются студенты.
 
-У выпуска пока нет манифеста образа, проверенного отката, подписанного APK и блокировки красными `ci`/`full`.
+## Дальше (не реализовано)
+
+Откат проверяется без приложения (`ANDROID=skip`), сценарии стенда идут с `app-debug.apk`, а не с подписанным
+`app-release.apk` (`stand.yml` подписывает его секретами `MES_*` и сверяет сертификат с `vars.MES_APK_CERT_SHA256`),
+ручная приёмка Р-01…Р-17 не пройдена. Объём 1.0.0: `docs/releases/v1.0.0.md`.
 
 См. план: `docs/User stories и MVP.md` §7, AC-09–AC-12.
 

@@ -548,7 +548,7 @@ Yocto используется для образа эмулируемого Linu
 | `image.yml` | push в `main` по путям образа и стенда, пн и чт 04:00 UTC, вручную | `yocto-image`, `e2e-qemu-logs`, `yocto-boot` |
 | `stand.yml` | после зелёного `image.yml`, вручную | `stand-report`, `stand-bundle` |
 | `full.yml` | тег `full-*` (`git tag full-N <sha> && git push origin full-N`), пн 03:00 UTC | модули ядра (vcan, i2c-stub, gpio-sim) и MQTT-стенд |
-| `release.yml` | тег `v*`; собирает prerelease из стенд-бандла того же коммита; до первого тега не запускался | бандл, `junit.xml` (GitHub Release) |
+| `release.yml` | тег `v*` на коммите с зелёными `ci`, `full`, `image`, `stand`; публикует prerelease и проверяет откат на прошлый `v*` его же сценариями; тег без `-` после зелёного отката становится выпуском (Latest остаётся у `thermometer-v*`) | бандл, `junit.xml`, `image.manifest` (GitHub Release), `rollback-report` |
 
 **Как смотреть результат**
 

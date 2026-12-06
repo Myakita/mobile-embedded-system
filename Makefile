@@ -1,10 +1,12 @@
-.PHONY: help build test devices guard fmt stand e2e fullstand demo demo-check image qemu check docker-check
+.PHONY: help build test devices guard fmt stand e2e bench fullstand demo demo-check docker-demo image qemu check docker-check
 
 # Targets people actually run; the long form is README.md section 15.1.
 help:
 	@echo "make check          build + test + guard (Linux), what ci.yml runs"
 	@echo "make docker-check   the same + e2e scenarios in ubuntu:24.04 (Mac)"
 	@echo "make e2e            scenarios with edge on this machine (Linux); SCENARIO=<file>"
+	@echo "make bench          README 15.2 checks (Linux, or inside make docker-check; needs ci/requirements-bench.txt)"
+	@echo "make docker-demo    the demo with edge inside ubuntu:24.04 (Mac or Linux with Docker, no app)"
 	@echo "make fullstand      whole stand from CI artifacts; RUN=<id> ANDROID=skip"
 	@echo "make demo           the stand kept up, send frames and watch (docs/DEMO.md); ANDROID=skip DEMO_EDGE=qemu|host|broker"
 	@echo "make stand          MQTT broker TLS + ACL smoke test (Docker)"
@@ -49,6 +51,15 @@ ifeq ($(strip $(SCENARIO)$(filter qemu,$(EDGE))),)
 	EDGE_BIN=$(BUILD_DIR)/rpi-app/edge python3 ci/stand_acl.py
 endif
 
+# README 15.2 checks: the scripts the README 15.2 section lists, run in order.
+# Needs paho-mqtt 2.x (ci/requirements-bench.txt).
+bench: build
+	python3 ci/stand_position.py $(BUILD_DIR)/rpi-app/edge
+	python3 emulator/stand/mesh_temperature.py --processes
+	python3 ci/stand_direct_temperature.py $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_temperature.py --edge $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_temperature.py
+
 # The whole stand from CI artifacts (image in QEMU, broker, emulator CLI, and the app if an Android
 # emulator is running); builds nothing. RUN=<stand.yml run id> picks a bundle. See docs/CI.md.
 fullstand:
@@ -80,4 +91,9 @@ check: build test guard
 # (kernel modules).
 docker-check:
 	docker build -q -f ci/dev.Dockerfile -t mes-dev .
-	docker run --rm -e CI=1 -v "$(CURDIR)":/repo mes-dev make check e2e demo-check BUILD_DIR=build/docker
+	docker run --rm -e CI=1 -v "$(CURDIR)":/repo mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
+
+# Demo with edge inside the container: no QEMU, no app.
+docker-demo:
+	docker build -q -f ci/dev.Dockerfile -t mes-dev .
+	docker run --rm -it -v "$(CURDIR)":/repo mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker

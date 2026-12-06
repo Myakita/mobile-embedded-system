@@ -7,13 +7,16 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && apt-get install -y --no-install-recommends \
         ca-certificates git sudo cmake g++ make pkg-config meson ninja-build libmosquitto-dev libjson-c-dev libssl-dev \
-        python3 python3-pip clang-format openssl mosquitto mosquitto-clients \
+        python3 python3-pip python3-yaml clang-format openssl mosquitto mosquitto-clients \
     && pip install --break-system-packages -q lizard \
     && rm -rf /var/lib/apt/lists/*
 
 # Same script CI runs; sudo is needed by its final `ninja install`.
 COPY ci/install-libgpiod-v2.sh /tmp/install-libgpiod-v2.sh
 RUN bash /tmp/install-libgpiod-v2.sh && rm /tmp/install-libgpiod-v2.sh
+
+COPY ci/requirements-bench.txt /tmp/requirements-bench.txt
+RUN pip install --break-system-packages -q -r /tmp/requirements-bench.txt
 
 # The repo is bind-mounted from the host with a foreign owner; git refuses it otherwise.
 RUN git config --system --add safe.directory '*'

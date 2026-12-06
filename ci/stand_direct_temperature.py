@@ -106,6 +106,7 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         directory = Path(work)
+        directory.chmod(0o755)
         path = directory / "temperature.state"
         edge = str(args.edge.resolve())
         verify_mqtt(edge, directory, path, verify_direct(edge, path))

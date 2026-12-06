@@ -89,3 +89,34 @@ def from_json(document: object) -> bytes:
         if not isinstance(document["wireHex"], str) or document["wireHex"].lower() != wire.hex():
             raise ProtocolError("wireHex: differs from encoded fields")
     return wire
+
+
+LMASH_VERSION = 1
+SEQUENCE_MAX = 0xFFFFFFFF
+_WIRE_SIZE = struct.calcsize("<" + "".join(fmt for _, fmt in HEADER + TELEMETRY))
+_MAX_MESSAGE_TYPE = max(MESSAGE_TYPES.values())
+
+
+def wire_error(wire: bytes) -> str | None:
+    """Return the LMash error class for a received payload, or None if it passes the checks.
+
+    Order is fixed by protocol/spec/lmash-v1.md: length, version, messageType.
+    """
+    if len(wire) != _WIRE_SIZE:
+        return "BAD_LENGTH"
+    if wire[0] != LMASH_VERSION:
+        return "UNSUPPORTED_VERSION"
+    if wire[1] > _MAX_MESSAGE_TYPE:
+        return "UNKNOWN_MESSAGE_TYPE"
+    return None
+
+
+def next_sequence(stored: object) -> int:
+    """Return the sequence for the next message; stored is the last issued value, None if none."""
+    if stored is None:
+        return 1
+    if type(stored) is not int or not 0 <= stored <= SEQUENCE_MAX:
+        raise ProtocolError("SEQUENCE_STORE_ERROR")
+    if stored == SEQUENCE_MAX:
+        raise ProtocolError("SEQUENCE_EXHAUSTED")
+    return stored + 1

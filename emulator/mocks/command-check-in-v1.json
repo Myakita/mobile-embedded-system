@@ -1,0 +1,17 @@
+{
+  "name": "command-check-in-v1",
+  "payloadSize": 54,
+  "wireHex": "010101000467000000bcabe0660412837a00000000e9030000000000002102aa19000000000000000000000000000000000000000000",
+  "fields": {
+    "version": 1,
+    "messageType": "COMMAND",
+    "commandType": "CHECK_IN",
+    "flags": 0,
+    "ttl": 4,
+    "sequence": 103,
+    "timestamp": 1726000060,
+    "deviceSerial": 2055410180,
+    "userId": 1001,
+    "destinationId": 430572065
+  }
+}

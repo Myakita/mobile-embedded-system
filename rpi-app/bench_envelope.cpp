@@ -5,6 +5,7 @@
 
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
 #include <memory>
@@ -98,14 +99,74 @@ std::string_view field(json_object* item, const char* name)
     return {};
 }
 
+// Запись без keyId проходит проверку; с keyId байты 1..8 конверта (little-endian) должны совпасть.
+bool key_id_matches(json_object* item, const Bytes& envelope)
+{
+    json_object* value = nullptr;
+    if (!json_object_object_get_ex(item, "keyId", &value))
+    {
+        return true;
+    }
+    if (envelope.size() < 9)
+    {
+        return false;
+    }
+    std::uint64_t key_id = 0;
+    for (std::size_t index = 0; index < 8; ++index)
+    {
+        key_id |= static_cast<std::uint64_t>(envelope[1 + index]) << (8 * index);
+    }
+    return key_id == static_cast<std::uint64_t>(json_object_get_int64(value));
+}
+
+// Отклонение по классу из поля error. plaintextHex не читается.
+bool rejected_as(json_object* item, std::string_view error)
+{
+    const auto key = decode_hex(field(item, "keyHex"));
+    const auto envelope = decode_hex(field(item, "envelopeHex"));
+    if (!key || !envelope)
+    {
+        return false;
+    }
+    const auto* cipher = cipher_for(field(item, "profile"));
+    bool rejected = false;
+    if (error == "UNSUPPORTED_CRYPTO")
+    {
+        rejected = cipher == nullptr;
+    }
+    else if (error == "UNKNOWN_KEY")
+    {
+        rejected = cipher != nullptr && !key_id_matches(item, *envelope);
+    }
+    else if (error == "DECRYPTION_FAILED" || error == "AUTHENTICATION_FAILED")
+    {
+        rejected = cipher != nullptr && key_id_matches(item, *envelope) && !decrypt(cipher, *key, *envelope);
+    }
+    if (rejected)
+    {
+        const auto name = field(item, "name");
+        std::printf("PASS %.*s: rejected (%.*s)\n",
+                    static_cast<int>(name.size()),
+                    name.data(),
+                    static_cast<int>(error.size()),
+                    error.data());
+    }
+    return rejected;
+}
+
 bool verify_vector(json_object* item)
 {
+    const auto error = field(item, "error");
+    if (!error.empty())
+    {
+        return rejected_as(item, error);
+    }
     const auto profile = field(item, "profile");
     auto key = decode_hex(field(item, "keyHex"));
     auto envelope = decode_hex(field(item, "envelopeHex"));
     const auto expected = decode_hex(field(item, "plaintextHex"));
     const auto* cipher = cipher_for(profile);
-    if (!cipher || !key || !envelope || !expected || expected->empty() ||
+    if (!cipher || !key || !envelope || !expected || expected->empty() || !key_id_matches(item, *envelope) ||
         decrypt(cipher, *key, *envelope) != expected)
     {
         return false;
@@ -132,7 +193,7 @@ int verify_bench_envelopes(const char* fixture_path)
 {
     Json vectors(json_object_from_file(fixture_path), json_object_put);
     if (!vectors || !json_object_is_type(vectors.get(), json_type_array) ||
-        json_object_array_length(vectors.get()) != 3)
+        json_object_array_length(vectors.get()) == 0)
     {
         std::fprintf(stderr, "edge bench: invalid vector fixture\n");
         return 1;

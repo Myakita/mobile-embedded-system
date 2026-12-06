@@ -144,6 +144,49 @@ void check_vector(const char* file, const char* type_word)
 
 void vector_telemetry_topic() { check_vector("telemetry-v1.json", "telemetry"); }
 void vector_command_return_topic() { check_vector("command-return-v1.json", "command"); }
+void vector_command_check_in_topic() { check_vector("command-check-in-v1.json", "command"); }
+void vector_check_in_response_topic() { check_vector("telemetry-check-in-response-v1.json", "telemetry"); }
+
+void vector_error_classes()
+{
+    static const char* const files[] = {
+        "lmash-errors/unsupported-version.json",
+        "lmash-errors/unknown-message-type.json",
+        "lmash-errors/unknown-message-type-high.json",
+        "lmash-errors/bad-length-53.json",
+        "lmash-errors/bad-length-55.json",
+    };
+    for (const char* file : files)
+    {
+        const std::string json = read_file(file);
+        CHECK(!json.empty());
+        const auto wire = from_hex(json_string(json, "wireHex"));
+        const std::string error_class = json_string(json, "error");
+        std::string expected;
+        if (error_class == "UNSUPPORTED_VERSION")
+        {
+            expected = "unsupported LMash version";
+        }
+        else if (error_class == "UNKNOWN_MESSAGE_TYPE")
+        {
+            expected = "unknown messageType";
+        }
+        else if (error_class == "BAD_LENGTH")
+        {
+            expected = "expected 54";
+        }
+        CHECK(!expected.empty());
+        if (expected.empty())
+        {
+            continue;
+        }
+        std::string topic = "untouched";
+        std::string error;
+        CHECK(!lmash_topic("r", wire.data(), wire.size(), topic, error));
+        CHECK_EQ(topic, std::string("untouched"));
+        CHECK(error.find(expected) != std::string::npos);
+    }
+}
 
 void valid_telemetry_minimal_frame()
 {
@@ -486,6 +529,9 @@ int main()
     static const ut::Case cases[] = {
         {"vector_telemetry_topic", vector_telemetry_topic},
         {"vector_command_return_topic", vector_command_return_topic},
+        {"vector_command_check_in_topic", vector_command_check_in_topic},
+        {"vector_check_in_response_topic", vector_check_in_response_topic},
+        {"vector_error_classes", vector_error_classes},
         {"valid_telemetry_minimal_frame", valid_telemetry_minimal_frame},
         {"valid_command_frame", valid_command_frame},
         {"length_zero_rejected", length_zero_rejected},

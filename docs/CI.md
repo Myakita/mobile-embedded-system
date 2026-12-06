@@ -17,9 +17,15 @@ CI не запускает. Ничего не блокирует техниче�
   `interface/*.cpp`) и edge-сервис `rpi-app/` (бинарь `edge`: CAN — строка телеметрии на кадр; UART — кадры LMash v1
   в MQTT, #22) — и `ctest` (сейчас: `telemetry` — формат строки, без привилегий; `errors` — привилегий не требует, проверяет пути отказа
   `open()` на всех четырёх интерфейсах и безопасность move; `uart_pty` — гоняет UART через pty-пару;
-  `broker_config` и `lmash` — разбор конфига брокера и построение MQTT-топика по заголовку кадра), затем
+  `broker_config` и `lmash` — разбор конфига брокера и построение MQTT-топика по заголовку кадра;
+  `telemetry_edge`, `broker_config_edge`, `lmash_edge` (ещё векторы из `protocol/vectors`) — граничные классы тех же
+  функций; `mqtt_edge` — состояния клиента MQTT без брокера; `edge_bench_envelope` — `edge --bench-verify-aead`
+  на `tests/crypto/bench-envelope.json`, добавляется, только если фикстура на месте), затем
   `make e2e`: сценарии `tests/e2e/*.json` с edge на раннере и настоящим брокером с TLS+ACL (см.
-  [TESTING.md](TESTING.md)); лог и `junit.xml` — артефакт `e2e-host-logs`.
+  [TESTING.md](TESTING.md)); если `SCENARIO` не задан и `EDGE` не `qemu`, `make e2e` запускает ещё `ci/stand_acl.py`.
+  Лог и `junit.xml` — артефакт `e2e-host-logs`. Шагом после `make e2e` идёт `make bench`: чеки README 15.2
+  (`ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py`,
+  `ci/stand_temperature.py` с edge и без него); зависимости — `ci/requirements-bench.txt`.
 - **`guard`** — `python3 ci/guard.py`: форма кода, не объём. См. ниже.
 - **`android`** — на закреплённом `mobile_app/` запускает JVM-тесты, lint и сборку
   debug APK. Артефакт `pinned-android-check` содержит APK, отчёты и `revisions.txt`
@@ -36,11 +42,14 @@ make check          # локальные build + test + guard для эмуля�
 Для проверки закреплённого Android-приложения отдельно выполните из `mobile_app/`
 `bash ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug` с JDK 25 и Android SDK 37.
 
+Сборка `rpi-app/` (edge) дополнительно требует библиотеки json-c (`pkg-config json-c`, пакет `libjson-c-dev`) и OpenSSL
+с компонентом Crypto (`rpi-app/CMakeLists.txt:4-7`, `libssl-dev`); без них CMake падает на `REQUIRED`.
+
 Полная сборка эмулятора требует Linux (`libgpiod` v2 через `ci/install-libgpiod-v2.sh`, ядерные заголовки
 `linux/can.h`, `linux/i2c-dev.h` — их нет на macOS). На маке то же, что делает `ci.yml`, запускает
 
 ```bash
-make docker-check   # build + test + guard + e2e в ubuntu:24.04 (ci/dev.Dockerfile), нативный arm64
+make docker-check   # build + test + guard + e2e (со stand_acl) + demo-check + bench в ubuntu:24.04 (ci/dev.Dockerfile), нативный arm64
 ```
 
 Первый запуск собирает образ с libgpiod v2 и сразу гоняет проверки (~1.5 мин всего), дальше образ берётся из кэша Docker. Модулей ядра в
@@ -139,9 +148,17 @@ git push origin :refs/tags/full-1                  # удалить тег по�
 Когда появится C++-кодек протокола, туда же добавится джоба соответствия векторам (кодирование полей
 → `wireHex` и обратно) — в этом заходе не реализовано.
 
+## `release.yml` — GitHub Release по тегу `v*`
+
+До первого тега `v*` workflow не запускался. Тег должен стоять на коммите, для которого шёл `image.yml`. `release.yml`
+ничего не собирает: он берёт бандл из последних пяти успешных прогонов `stand.yml` и проверяет `SHA256SUMS`. Бандл подходит,
+только если `system=` в `revisions.txt` и в `image-revisions.txt` равен коммиту тега. Если подходящего нет, workflow падает
+с подсказкой: прогнать `image.yml` на этом коммите, дождаться `stand.yml`, переставить тег. Иначе публикуется prerelease
+с образом, APK, обоими `revisions.txt`, `SHA256SUMS` и `junit.xml` из `stand-report`.
+
 ## Дальше (не реализовано в этом заходе)
 
-- **`release.yml`** — по тегу `v*`.
+У выпуска пока нет манифеста образа, проверенного отката, подписанного APK и блокировки красными `ci`/`full`.
 
 См. план: `docs/User stories и MVP.md` §7, AC-09–AC-12.
 
@@ -269,7 +286,8 @@ iproute2, `edge`. Обрезка sstate удалила 3151 из 6025 файло
 Статус: **работает.** `stand.yml`, прогон `40198477887`: образ в QEMU, брокер, эмулятор-CLI и
 Android-эмулятор с приложением; оба сценария зелёные за 2 мин, приложение подключилось к брокеру
 по TLS и сохранило `[1001], seq=471`. Отчёт — артефакт `stand-report`, всё для повторного запуска —
-`stand-bundle` (образ + APK + `revisions.txt` + `SHA256SUMS`, 52 МиБ, 14 дней).
+`stand-bundle` (образ + APK + `revisions.txt` + `SHA256SUMS`, 52 МиБ, 14 дней; теперь ещё `image-revisions.txt` —
+`revisions.txt` самого образа).
 
 **Что делает `stand.yml`** (после зелёного `image.yml` или вручную с `image_run=<id>`): скачивает
 `yocto-image` и проверяет суммы, собирает закреплённое приложение, поднимает Android-эмулятор (те же
@@ -296,6 +314,7 @@ make fullstand                 # последний успешный stand-bundl
 make fullstand RUN=<id>        # конкретный прогон stand.yml
 ANDROID=skip make fullstand    # без приложения
 STAND_TIMEOUT=600 make fullstand   # там, где QEMU медленный
+BUNDLE=build/stand-bundle make fullstand   # уже скачанный бандл или файлы Release, без gh
 ```
 
 Ничего не собирается: скрипт скачивает бандл, проверяет `SHA256SUMS`, сообщает, чем ревизии бандла

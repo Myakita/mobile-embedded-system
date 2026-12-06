@@ -21,12 +21,18 @@
 
 Принудительно: `DEMO_EDGE=qemu|host|broker make demo`, `ANDROID=skip make demo`.
 
+В контейнере: `make docker-demo` — edge собирается и работает внутри `ubuntu:24.04` (режим `host`), без QEMU
+и приложения; нужен только Docker (Mac или Linux).
+
 ## Один раз подготовить машину
 
-- Mac: `brew install qemu mosquitto zstd gh`, затем `gh auth login`. Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd`.
+- Mac: `brew install qemu mosquitto zstd gh`, затем `gh auth login`. Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd gh openssl`.
 - Для приложения: Android Studio (или cmdline-tools), виртуальное устройство API 35 с `google_apis`
   (на Apple silicon образ arm64), запустить его; `adb devices` должен показать `emulator-5554   device`.
 - Порт 8883 свободен.
+- Без GitHub CLI: скачайте из Release файлы `bzImage`, `rootfs.ext4.zst` и (для приложения) `app-debug.apk` и
+  положите их ровно в `build/stand-bundle/` в корне репозитория: другой каталог `make demo` не читает
+  (`ci/demo.py:35,64-67`). Остальные файлы Release (`revisions.txt`, `SHA256SUMS` и т.д.) демо не использует.
 
 ## Запуск и команды
 

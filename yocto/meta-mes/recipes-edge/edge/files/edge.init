@@ -21,6 +21,8 @@ FWCFG=/sys/firmware/qemu_fw_cfg/by_name/opt/mes
 UART_PORT=0x2e8
 CONF_DIR=/etc/edge
 LOOP_PID=/var/run/edge-loop.pid
+EDGE_PID=/var/run/edge.pid
+BENCH_STATE=/var/lib/edge-bench/temperature.state
 
 # Which ttyS number the kernel gives that port depends on how many ports it probed (boot.log of the
 # plain image shows only ttyS0 and ttyS1), so look it up by port address instead of assuming ttyS3.
@@ -45,10 +47,29 @@ run_forwarding()
     uart=$(find_uart)
     echo "edge: forwarding from $uart (I/O port $UART_PORT)"
     while :; do
-        /usr/bin/edge "$IFACE" --uart "$uart" --config "$CONF_DIR/edge.conf"
+        start_edge "$IFACE" --uart "$uart" --config "$CONF_DIR/edge.conf"
+        wait "$edge_pid"
         echo "edge: exited ($?), restarting in 2 s"
         sleep 2
     done
+}
+
+run_bench()
+{
+    mkdir -p "${BENCH_STATE%/*}"
+    while :; do
+        start_edge --bench-temperature "$CONF_DIR/edge.conf" "$BENCH_STATE"
+        wait "$edge_pid"
+        echo "edge bench: exited ($?), restarting in 2 s"
+        sleep 2
+    done
+}
+
+start_edge()
+{
+    /usr/bin/edge "$@" >/dev/console 2>&1 &
+    edge_pid=$!
+    echo "$edge_pid" >"$EDGE_PID"
 }
 
 case "$1" in
@@ -60,10 +81,14 @@ start)
         mkdir -p "$CONF_DIR"
         cat "$FWCFG/edge.conf/raw" >"$CONF_DIR/edge.conf"
         cat "$FWCFG/ca.crt/raw" >"$CONF_DIR/ca.crt"
-        run_forwarding >/dev/console 2>&1 &
+        if [ -r "$FWCFG/bench-temperature/raw" ]; then
+            run_bench >/dev/console 2>&1 &
+        else
+            run_forwarding >/dev/console 2>&1 &
+        fi
         echo $! >"$LOOP_PID"
     else
-        /usr/bin/edge "$IFACE" >/dev/console 2>&1 &
+        start_edge "$IFACE"
     fi
     ;;
 stop)
@@ -71,7 +96,10 @@ stop)
         kill "$(cat "$LOOP_PID")" 2>/dev/null
         rm -f "$LOOP_PID"
     fi
-    killall edge 2>/dev/null
+    if [ -f "$EDGE_PID" ]; then
+        kill "$(cat "$EDGE_PID")" 2>/dev/null
+        rm -f "$EDGE_PID"
+    fi
     ;;
 restart)
     "$0" stop

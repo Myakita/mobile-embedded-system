@@ -48,7 +48,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             cmake g++ make pkg-config meson ninja-build \
-            libmosquitto-dev mosquitto mosquitto-clients
+            libmosquitto-dev libjson-c-dev libssl-dev mosquitto mosquitto-clients
 
       - name: Install libgpiod v2 (apt still ships v1 on this image)
         run: bash ci/install-libgpiod-v2.sh

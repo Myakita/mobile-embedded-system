@@ -1,6 +1,7 @@
 """Simulated bench thermometer. Requires paho-mqtt 2.x and a generated stand directory."""
 import argparse
 import json
+import os
 import sqlite3
 import time
 import uuid
@@ -44,7 +45,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("edge_conf", type=Path)
     parser.add_argument("database", type=Path)
+    parser.add_argument("--sample-key", type=Path, help="32-byte AES key for encrypted bench samples")
     args = parser.parse_args()
+    encryptor = None
+    if args.sample_key is not None:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        key = args.sample_key.read_bytes()
+        if len(key) != 32:
+            parser.error("--sample-key must contain exactly 32 raw bytes")
+        encryptor = AESGCM(key)
     cfg = dict(line.split("=", 1) for line in args.edge_conf.read_text().splitlines() if "=" in line)
     db = sqlite3.connect(args.database)
     with db:
@@ -81,7 +91,14 @@ def main():
                 continue
         period, = db.execute("SELECT period FROM sensor").fetchone()
         if time.monotonic() - last >= period:
-            client.publish(ROOT + "sample", json.dumps({"celsius": 21.5, "time": time.time()}))
+            payload = json.dumps({"celsius": 21.5, "time": time.time()}).encode("utf-8")
+            if encryptor is not None:
+                nonce = os.urandom(12)
+                topic = "sample-encrypted"
+                payload = nonce + encryptor.encrypt(nonce, payload, (ROOT + topic).encode("ascii"))
+            else:
+                topic = "sample"
+            client.publish(ROOT + topic, payload)
             last = time.monotonic()
 
 

@@ -210,9 +210,9 @@ def sources(demo: Demo) -> dict:
 
 def shown(demo: Demo, name: str, line: str) -> str:
     if name == BROKER:
-        topic, _, hex_payload = line.partition(" ")
+        topic, qos, hex_payload = line.split()
         same = ", совпадает с отправленным" if hex_payload in demo.sent else ""
-        return f"{topic} ({len(hex_payload) // 2} байт{same})"
+        return f"{topic} ({len(hex_payload) // 2} байт, QoS {qos}{same})"
     return line
 
 
@@ -243,10 +243,11 @@ def publish(demo: Demo, wire: bytes) -> None:
     scenario = {"events": [{"action": "uart.send", "port": "sensor", "hex": wire.hex()}]}
     generated = demo.broker.generated
     for line in stand.expected_lines(scenario, demo.env["TOPIC_ROOT"]):
+        topic, qos, _ = line.split()
         result = subprocess.run(
             [stand.find_tool("mosquitto_pub"), "-h", "127.0.0.1", "-p", demo.env["BROKER_PORT"],
              "--cafile", str(generated / "certs" / "ca.crt"), "-u", demo.env["EDGE_USER"],
-             "-P", demo.env["EDGE_PASS"], "-i", "demo-edge", "-t", line.split(" ", 1)[0], "-q", "1", "-s"],
+             "-P", demo.env["EDGE_PASS"], "-i", "demo-edge", "-t", topic, "-q", qos, "-s"],
             input=wire, capture_output=True, check=False)
         if result.returncode != 0:
             raise stand.StandError(f"mosquitto_pub: {result.stderr.decode(errors='replace').strip()}")

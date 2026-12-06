@@ -3,6 +3,8 @@
 # with PACKAGECONFIG ssl so TLS works).
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MOSQUITTO REQUIRED libmosquitto)
+pkg_check_modules(JSONC REQUIRED IMPORTED_TARGET json-c)
+find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 # guard:deps:end
 
 add_library(edge_core telemetry.cpp broker_config.cpp lmash.cpp mqtt.cpp)
@@ -11,7 +13,12 @@ target_link_libraries(edge_core PUBLIC periph ${MOSQUITTO_LIBRARIES})
 target_link_directories(edge_core PUBLIC ${MOSQUITTO_LIBRARY_DIRS})
 target_compile_options(edge_core PUBLIC ${MOSQUITTO_CFLAGS_OTHER})
 
-add_executable(edge main.cpp)
-target_link_libraries(edge PRIVATE edge_core)
+add_executable(edge main.cpp bench_temperature.cpp bench_envelope.cpp bench_position.cpp)
+target_link_libraries(edge PRIVATE edge_core PkgConfig::JSONC OpenSSL::Crypto)
+
+set(BENCH_ENVELOPE_FIXTURE "${CMAKE_CURRENT_SOURCE_DIR}/../tests/crypto/bench-envelope.json")
+if(EXISTS "${BENCH_ENVELOPE_FIXTURE}")
+    add_test(NAME edge_bench_envelope COMMAND edge --bench-verify-aead "${BENCH_ENVELOPE_FIXTURE}")
+endif()
 
 add_subdirectory(tests)

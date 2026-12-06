@@ -2,6 +2,9 @@
 // UART (the emulator's pty on a host, /dev/ttyS1 in the Yocto image) to the MQTT broker.
 //   edge [<can-iface>] [--uart <device> --config <broker.conf>]
 // With only --uart the CAN interface is skipped; with no arguments it is vcan0 as before.
+#include "bench_envelope.hpp"
+#include "bench_position.hpp"
+#include "bench_temperature.hpp"
 #include "broker_config.hpp"
 #include "interface/can.hpp"
 #include "interface/uart.hpp"
@@ -155,7 +158,11 @@ private:
         {
             std::fprintf(stderr, "edge: dropped frame: %s\n", error.c_str());
         }
-        else if (!mqtt_.publish(topic, frame, LMASH_V1_SIZE))
+        else if (config_.publish_topics.count(topic) == 0)
+        {
+            std::fprintf(stderr, "edge: dropped frame: publish topic is not assigned to this device\n");
+        }
+        else if (!mqtt_.publish(topic, frame, LMASH_V1_SIZE, lmash_qos(frame)))
         {
             std::fprintf(stderr, "edge: publish failed: %s\n", mqtt_.last_error().c_str());
         }
@@ -213,6 +220,23 @@ int run(CAN& can, UartForwarder& forwarder)
 
 int main(int argc, char** argv)
 {
+    if (argc == 3 && std::strcmp(argv[1], "--bench-replay-position") == 0)
+    {
+        return replay_bench_position(argv[2]);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--bench-verify-aead") == 0)
+    {
+        return verify_bench_envelopes(argv[2]);
+    }
+    if (argc == 4 && std::strcmp(argv[1], "--bench-temperature") == 0)
+    {
+        return run_bench_temperature(argv[2], argv[3]);
+    }
+    if (argc == 4 && std::strcmp(argv[1], "--bench-direct-temperature") == 0)
+    {
+        return run_bench_direct(argv[2], argv[3]);
+    }
+
     Options options;
     if (!parse_options(argc, argv, options))
     {

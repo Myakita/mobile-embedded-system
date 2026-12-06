@@ -75,7 +75,8 @@ else
 fi
 
 if [ -z "${BOOT_TIMEOUT:-}" ]; then
-    exec "${runner[@]}" "$cmd" | tee "$log"
+    "${runner[@]}" "$cmd" | tee "$log"
+    exit $?
 fi
 
 "${runner[@]}" "$cmd" >"$log" 2>&1 &

@@ -39,7 +39,7 @@ jobs:
           extra=linux-modules-extra-$(uname -r)
           apt-cache show "$extra" >/dev/null 2>&1 || extra=
           sudo apt-get install -y --no-install-recommends \
-            cmake g++ make pkg-config meson ninja-build libmosquitto-dev \
+            cmake g++ make pkg-config meson ninja-build libmosquitto-dev libjson-c-dev libssl-dev \
             linux-modules-$(uname -r) $extra i2c-tools can-utils
 
       - name: Install libgpiod v2

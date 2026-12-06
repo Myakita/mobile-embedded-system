@@ -59,8 +59,10 @@ def first_event_problem(scenario):
 
 class RealScenarios(unittest.TestCase):
     def test_scenarios_exist(self):
-        """UT-CI-156 каталог tests/e2e | найдены ровно файлы E2E-01-telemetry.json и E2E-02-bad-version.json | успешный"""
-        self.assertEqual([p.name for p in scenario_files()], ["E2E-01-telemetry.json", "E2E-02-bad-version.json"])
+        """UT-CI-156 каталог tests/e2e | найдены сценарии телеметрии, ошибочной версии и QoS команд | успешный"""
+        self.assertEqual([p.name for p in scenario_files()], [
+            "E2E-01-telemetry.json", "E2E-02-bad-version.json", "E2E-03-command-qos.json",
+        ])
 
     def test_names_follow_id_pattern(self):
         """UT-CI-157 имена файлов tests/e2e/*.json | каждое соответствует 'E2E-NN-<имя>.json', идентификаторы NN уникальны | успешный"""
@@ -147,7 +149,7 @@ class RealScenarios(unittest.TestCase):
         self.assertIn("edge: dropped frame: unsupported LMash version 2",
                       [e.get("text") for e in scenario["events"]])
         lines = stand.expected_lines(scenario, "mesh-a/7F10/21A0")
-        self.assertEqual(lines, [f"mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 {sends[1].hex()}"])
+        self.assertEqual(lines, [f"mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 0 {sends[1].hex()}"])
 
     def test_wirehex_matches_encoded_fields(self):
         """UT-CI-168 message.wireHex и message.fields в каждом сценарии | байты по fields (lmash_v1.from_json) равны bytes.fromhex(wireHex), длина 54 | успешный"""

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <istream>
 #include <string>
+#include <set>
 
 // Where and how edge reaches the MQTT broker. The same key=value file is generated once for the
 // whole stand (emulator/stand/lib.sh), so broker parameters have a single source.
@@ -15,6 +16,7 @@ struct BrokerConfig
     std::string cafile;
     // Network root and hierarchy path joined, e.g. "mesh-a/7F10/21A0" (see the app's MqttTopicBuilder).
     std::string topic_root;
+    std::set<std::string> publish_topics;
     std::string client_id {"edge"};
 };
 

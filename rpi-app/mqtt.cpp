@@ -13,7 +13,7 @@ void ensure_library()
 constexpr int KEEPALIVE_SECONDS = 30;
 } // namespace
 
-void Mqtt::on_connect(mosquitto*, void* self, int rc)
+void Mqtt::on_connect(mosquitto* mosq, void* self, int rc)
 {
     auto* mqtt = static_cast<Mqtt*>(self);
     {
@@ -21,7 +21,53 @@ void Mqtt::on_connect(mosquitto*, void* self, int rc)
         mqtt->connack_seen_ = true;
         mqtt->connack_rc_ = rc;
     }
+    if (rc == 0 && !mqtt->receive_topic_.empty() &&
+        mosquitto_subscribe(mosq, nullptr, mqtt->receive_topic_.c_str(), 1) != MOSQ_ERR_SUCCESS)
+    {
+        on_subscribe(mosq, self, 0, 0, nullptr);
+    }
     mqtt->changed_.notify_all();
+}
+
+void Mqtt::on_subscribe(mosquitto*, void* self, int, int count, const int* granted_qos)
+{
+    auto* mqtt = static_cast<Mqtt*>(self);
+    {
+        std::lock_guard<std::mutex> lock(mqtt->mutex_);
+        mqtt->suback_seen_ = true;
+        mqtt->suback_ok_ = count == 1 && granted_qos[0] == 1;
+    }
+    mqtt->changed_.notify_all();
+}
+
+void Mqtt::on_message(mosquitto*, void* self, const mosquitto_message* message)
+{
+    if (message->retain || message->payloadlen <= 0 || message->payloadlen > 1024)
+    {
+        return;
+    }
+    auto* mqtt = static_cast<Mqtt*>(self);
+    {
+        std::lock_guard<std::mutex> lock(mqtt->mutex_);
+        if (mqtt->received_.size() >= 32)
+        {
+            return;
+        }
+        mqtt->received_.emplace(static_cast<const char*>(message->payload), message->payloadlen);
+    }
+    mqtt->changed_.notify_all();
+}
+
+std::optional<std::string> Mqtt::receive(std::chrono::milliseconds timeout)
+{
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!changed_.wait_for(lock, timeout, [this] { return !received_.empty(); }))
+    {
+        return std::nullopt;
+    }
+    auto result = std::move(received_.front());
+    received_.pop();
+    return result;
 }
 
 void Mqtt::on_publish(mosquitto*, void* self, int mid)
@@ -46,9 +92,12 @@ void Mqtt::on_log(mosquitto*, void* self, int level, const char* text)
     mqtt->last_log_ = text;
 }
 
-bool Mqtt::open(const BrokerConfig& config, std::chrono::milliseconds timeout)
+bool Mqtt::open(const BrokerConfig& config,
+                std::chrono::milliseconds timeout,
+                const std::string& receive_topic)
 {
     close();
+    receive_topic_ = receive_topic;
     ensure_library();
 
     mosq_ = mosquitto_new(config.client_id.c_str(), true, this);
@@ -60,6 +109,8 @@ bool Mqtt::open(const BrokerConfig& config, std::chrono::milliseconds timeout)
     mosquitto_connect_callback_set(mosq_, on_connect);
     mosquitto_publish_callback_set(mosq_, on_publish);
     mosquitto_log_callback_set(mosq_, on_log);
+    mosquitto_message_callback_set(mosq_, on_message);
+    mosquitto_subscribe_callback_set(mosq_, on_subscribe);
     mosquitto_reconnect_delay_set(mosq_, 1, 5, false);
 
     int rc = mosquitto_tls_set(mosq_, config.cafile.c_str(), nullptr, nullptr, nullptr, nullptr);
@@ -102,6 +153,14 @@ bool Mqtt::open(const BrokerConfig& config, std::chrono::milliseconds timeout)
         close();
         return false;
     }
+    if (!receive_topic_.empty() &&
+        (!changed_.wait_for(lock, timeout, [this] { return suback_seen_; }) || !suback_ok_))
+    {
+        last_error_ = "MQTT broker did not grant the requested QoS 1 subscription";
+        lock.unlock();
+        close();
+        return false;
+    }
     last_error_.clear();
     return true;
 }
@@ -109,6 +168,7 @@ bool Mqtt::open(const BrokerConfig& config, std::chrono::milliseconds timeout)
 bool Mqtt::publish(const std::string& topic,
                    const uint8_t* data,
                    std::size_t size,
+                   int qos,
                    std::chrono::milliseconds timeout)
 {
     if (mosq_ == nullptr)
@@ -117,7 +177,7 @@ bool Mqtt::publish(const std::string& topic,
         return false;
     }
     int mid = 0;
-    const int rc = mosquitto_publish(mosq_, &mid, topic.c_str(), static_cast<int>(size), data, 1, false);
+    const int rc = mosquitto_publish(mosq_, &mid, topic.c_str(), static_cast<int>(size), data, qos, false);
     if (rc != MOSQ_ERR_SUCCESS)
     {
         last_error_ = std::string("publish: ") + mosquitto_strerror(rc);
@@ -126,7 +186,7 @@ bool Mqtt::publish(const std::string& topic,
     std::unique_lock<std::mutex> lock(mutex_);
     if (!changed_.wait_for(lock, timeout, [this, mid] { return acked_mid_ == mid; }))
     {
-        last_error_ = "publish: no PUBACK within " + std::to_string(timeout.count()) + " ms";
+        last_error_ = "publish: completion timed out after " + std::to_string(timeout.count()) + " ms";
         return false;
     }
     last_error_.clear();
@@ -146,6 +206,10 @@ void Mqtt::close()
     std::lock_guard<std::mutex> lock(mutex_);
     connack_seen_ = false;
     connack_rc_ = 0;
+    suback_seen_ = false;
+    suback_ok_ = false;
     acked_mid_ = -1;
     last_log_.clear();
+    receive_topic_.clear();
+    received_ = {};
 }

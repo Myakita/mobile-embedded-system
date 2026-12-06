@@ -44,6 +44,8 @@ std::string trim_slashes(const std::string& text)
 }
 } // namespace
 
+int lmash_qos(const uint8_t* frame) { return frame[MESSAGE_TYPE_AT] == 0 ? 0 : 1; }
+
 bool lmash_topic(
     const std::string& root, const uint8_t* frame, std::size_t size, std::string& topic, std::string& error)
 {

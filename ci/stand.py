@@ -67,7 +67,7 @@ def read_env(path: Path) -> dict:
 
 
 def expected_lines(scenario: dict, root: str) -> list:
-    """What the broker must see: "<topic> <payload hex>" per valid LMash v1 frame sent over UART.
+    """What the broker must see: "<topic> <qos> <payload hex>" per valid LMash v1 frame sent over UART.
 
     Written against the protocol (struct offsets), not against edge's C++, so the two check each other.
     """
@@ -81,7 +81,8 @@ def expected_lines(scenario: dict, root: str) -> list:
         (destination,) = struct.unpack_from("<Q", data, DESTINATION_AT)
         (serial,) = struct.unpack_from("<Q", data, SERIAL_AT)
         topic = f"{root.strip('/')}/{MESSAGE_TYPES[data[1]]}/to/{destination:016X}/from/{serial:016X}"
-        lines.append(f"{topic} {data.hex()}")
+        qos = 0 if MESSAGE_TYPES[data[1]] == "telemetry" else 1
+        lines.append(f"{topic} {qos} {data.hex()}")
     return lines
 
 
@@ -204,7 +205,7 @@ class Broker:
         self.processes.append(subprocess.Popen(
             [find_tool("mosquitto_sub"), "-h", "127.0.0.1", "-p", str(port), "--cafile", str(self.generated / "certs" / "ca.crt"),
              "-u", self.env["APP_USER"], "-P", self.env["APP_PASS"], "-i", SUBSCRIBER_ID, "-t", f"{root}/#",
-             "-q", "1", "-F", "%t %x"], stdout=self.received, stderr=subprocess.STDOUT))
+             "-q", "2", "-F", "%t %q %x"], stdout=self.received, stderr=subprocess.STDOUT))
         # The subscription must exist before anything is published: nothing is retained.
         pattern = re.compile(rf"{SUBSCRIBER_ID} \d+ {re.escape(root)}/#")
         wait_for(lambda: pattern.search((self.dir / "broker.log").read_text()) is not None, 15, "the subscription")
@@ -262,7 +263,7 @@ def run_cli(path: Path, directory: Path) -> str:
 
 def check_delivery(broker: Broker, android: "Android | None", expected: list, expected_app: list) -> str:
     """The broker saw exactly `expected`; with an emulator, the app also stored every valid TELEMETRY frame."""
-    # Delivery to the subscriber trails edge's PUBACK; then give a stray extra message a moment to show up.
+    # Delivery to the subscriber can trail publisher completion; then give a stray extra message a moment to show up.
     try:
         wait_for(lambda: len(broker.received_lines()) >= len(expected), 10, f"{len(expected)} message(s) at the broker")
     except StandError:
@@ -346,8 +347,8 @@ def main(argv: list) -> int:
             print("     " + problem.replace("\n", "\n     "))
         else:
             for line in (args.out / path.stem / "received.txt").read_text().splitlines():
-                topic, _, hex_payload = line.partition(" ")
-                print(f"     broker got {len(hex_payload) // 2} bytes on {topic}")
+                topic, qos, hex_payload = line.split()
+                print(f"     broker got {len(hex_payload) // 2} bytes on {topic} at QoS {qos}")
     write_junit(results, args.out / "junit.xml")
     return 1 if any(problem for _, _, problem in results) else 0
 

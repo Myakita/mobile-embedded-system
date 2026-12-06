@@ -22,6 +22,7 @@ import tty
 from contextlib import ExitStack
 from pathlib import Path
 
+from framing import uart_frame
 from lmash_v1 import ProtocolError, from_json
 
 GPIO_CONFIG = Path("/sys/kernel/config/gpio-sim")
@@ -74,6 +75,17 @@ def payload(event: dict) -> bytes:
     return event["text"].encode("utf-8")
 
 
+def uart_wire(event: dict) -> bytes:
+    """Bytes a uart.send event puts on the wire: its payload in a K-1 frame
+    (protocol/spec/uart-framing-v1.md), or the payload as is when "raw" is true."""
+    data = payload(event)
+    if event.get("raw", False):
+        return data
+    if len(data) > 255:
+        raise CliError("event: a framed UART payload holds at most 255 bytes; set raw=true")
+    return uart_frame(data)
+
+
 def validate(config: object) -> dict:
     config = fields(config, {"devices", "process", "events"}, "scenario")
     devices = fields(config.get("devices", {}), {"can", "uart", "i2c", "gpio"}, "devices")
@@ -120,7 +132,7 @@ def validate(config: object) -> dict:
     if not isinstance(events, list):
         raise CliError("events: expected an array")
     allowed = {"can.send": {"id", "hex", "extended"},
-               "uart.send": {"port", "hex", "text", "message"},
+               "uart.send": {"port", "hex", "text", "message", "raw"},
                "i2c.set": {"register", "value"},
                "i2c.expect": {"register", "value"},
                "gpio.set": {"line", "value"},
@@ -149,7 +161,9 @@ def validate(config: object) -> dict:
         elif kind == "uart":
             if event.get("port") not in devices["uart"]:
                 raise CliError(f"events[{index}].port: unknown UART port")
-            payload(event)
+            if not isinstance(event.get("raw", False), bool):
+                raise CliError("event.raw: expected a boolean")
+            uart_wire(event)
         elif kind == "i2c":
             number(event.get("register"), "event.register", 255)
             number(event.get("value"), "event.value", 255)
@@ -302,7 +316,7 @@ def execute_event(event: dict, runtime: dict) -> None:
     if action == "can.send":
         can_send(runtime["can"], number(event["id"], "event.id", 0x1FFFFFFF), payload(event), event.get("extended", False))
     elif action == "uart.send":
-        os.write(runtime["uart"][event["port"]], payload(event))
+        os.write(runtime["uart"][event["port"]], uart_wire(event))
     elif action == "i2c.set":
         i2c_set(*runtime["i2c"], number(event["register"], "event.register", 255), number(event["value"], "event.value", 255))
     elif action == "i2c.expect":
@@ -409,6 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     data = uart.add_mutually_exclusive_group(required=True)
     data.add_argument("--text")
     data.add_argument("--hex")
+    uart.add_argument("--raw", action="store_true", help="send the bytes without the K-1 UART frame")
     for command in ("i2c-set", "i2c-get"):
         sub = commands.add_parser(command)
         sub.add_argument("device")
@@ -441,7 +456,8 @@ def main(argv: list[str] | None = None) -> int:
             can_send(args.interface, number(args.id, "id", limit), frame, args.extended)
         elif args.command == "uart-send":
             with open(args.device, "wb", buffering=0) as port:
-                port.write(payload({"text": args.text} if args.text is not None else {"hex": args.hex}))
+                data = {"text": args.text} if args.text is not None else {"hex": args.hex}
+                port.write(uart_wire({**data, "raw": args.raw}))
         elif args.command == "i2c-set":
             i2c_set(Path(args.device), number(args.address, "address", 0x7F),
                     number(args.register, "register", 255), number(args.value, "value", 255))

@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT / "emulator"))
 
 import cli
 from cli import CliError, fields, number, payload, validate
+from framing import uart_deframe, uart_frame
 
 TELEMETRY_MSG = json.loads((ROOT / "protocol/vectors/telemetry-v1.json").read_text(encoding="utf-8"))
 
@@ -442,8 +443,12 @@ class UartEvents(unittest.TestCase):
         with self.assertRaisesRegex(CliError, "event.message: .*messageType"):
             self.check(port="sensor", message={**TELEMETRY_MSG["fields"], "messageType": "X"})
 
-    def test_message_length_not_limited(self):
-        self.check(port="sensor", hex="00" * 1000)
+    def test_framed_payload_at_most_255_bytes(self):
+        """K-1 LEN is one byte: a framed payload over 255 bytes is refused, raw bytes are not limited."""
+        self.check(port="sensor", hex="00" * 255)
+        self.check(port="sensor", hex="00" * 1000, raw=True)
+        with self.assertRaisesRegex(CliError, "at most 255 bytes"):
+            self.check(port="sensor", hex="00" * 256)
 
 
 class I2cGpioEvents(unittest.TestCase):
@@ -634,8 +639,8 @@ class MainValidate(unittest.TestCase):
         path = self.write("")
         code, _, _ = self.run_main(["uart-send", path, "--hex", "0aff"])
         self.assertEqual(code, 0)
-        self.assertEqual(Path(path).read_bytes(), b"\x0a\xff")
-        code, _, _ = self.run_main(["uart-send", path, "--text", "hi"])
+        self.assertEqual(Path(path).read_bytes(), uart_frame(b"\x0a\xff"))
+        code, _, _ = self.run_main(["uart-send", path, "--text", "hi", "--raw"])
         self.assertEqual(Path(path).read_bytes(), b"hi")
 
     def test_uart_send_invalid_hex(self):
@@ -650,6 +655,8 @@ class ExecuteEvent(unittest.TestCase):
         self.addCleanup(os.close, read_fd)
         self.addCleanup(os.close, write_fd)
         cli.execute_event({"action": "uart.send", "port": "p", "hex": "0102"}, {"uart": {"p": write_fd}})
+        self.assertEqual(os.read(read_fd, 16), uart_frame(b"\x01\x02"))
+        cli.execute_event({"action": "uart.send", "port": "p", "hex": "0102", "raw": True}, {"uart": {"p": write_fd}})
         self.assertEqual(os.read(read_fd, 16), b"\x01\x02")
 
     def test_uart_send_message_is_54_bytes(self):
@@ -657,7 +664,9 @@ class ExecuteEvent(unittest.TestCase):
         self.addCleanup(os.close, read_fd)
         self.addCleanup(os.close, write_fd)
         cli.execute_event({"action": "uart.send", "port": "p", "message": TELEMETRY_MSG}, {"uart": {"p": write_fd}})
-        self.assertEqual(os.read(read_fd, 100), bytes.fromhex(TELEMETRY_MSG["wireHex"]))
+        wire = os.read(read_fd, 100)
+        self.assertEqual(len(wire), 59)
+        self.assertEqual(uart_deframe(wire)["payloads"], [bytes.fromhex(TELEMETRY_MSG["wireHex"])])
 
     def test_can_send_forwards_arguments(self):
         with mock.patch.object(cli, "can_send") as sender:

@@ -62,6 +62,7 @@ class RealScenarios(unittest.TestCase):
         """UT-CI-156 каталог tests/e2e | найдены сценарии телеметрии, ошибочной версии и QoS команд | успешный"""
         self.assertEqual([p.name for p in scenario_files()], [
             "E2E-01-telemetry.json", "E2E-02-bad-version.json", "E2E-03-command-qos.json",
+            "E2E-04-unknown-message-type.json", "E2E-05-short-frame-resync.json",
         ])
 
     def test_names_follow_id_pattern(self):
@@ -150,6 +151,26 @@ class RealScenarios(unittest.TestCase):
                       [e.get("text") for e in scenario["events"]])
         lines = stand.expected_lines(scenario, "mesh-a/7F10/21A0")
         self.assertEqual(lines, [f"mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 0 {sends[1].hex()}"])
+
+    def test_e2e_04_unknown_message_type_then_valid(self):
+        """UT-CI-190 E2E-04 | первый кадр messageType=2, второй валидный; брокер видит только второй | успешный"""
+        scenario = cli.load_json(str(E2E_DIR / "E2E-04-unknown-message-type.json"))
+        sends = [cli.payload(e) for e in scenario["events"] if e["action"] == "uart.send"]
+        self.assertEqual([(len(d), d[1]) for d in sends], [(54, 2), (54, 0)])
+        self.assertIn("edge: dropped frame: unknown messageType 2", [e.get("text") for e in scenario["events"]])
+        lines = stand.expected_lines(scenario, "mesh-a/7F10/21A0")
+        self.assertEqual([line.split()[-1] for line in lines], [sends[1].hex()])
+
+    def test_e2e_05_short_frame_costs_only_itself(self):
+        """UT-CI-191 E2E-05 | кадр, 30 сырых байт обрывка кадра, кадр; брокер и приложение видят оба кадра по порядку | успешный"""
+        scenario = cli.load_json(str(E2E_DIR / "E2E-05-short-frame-resync.json"))
+        sends = [e for e in scenario["events"] if e["action"] == "uart.send"]
+        self.assertEqual([e.get("raw", False) for e in sends], [False, True, False])
+        self.assertEqual(len(cli.payload(sends[1])), 30)
+        lines = stand.expected_lines(scenario, "mesh-a/7F10/21A0")
+        self.assertEqual([line.split()[-1] for line in lines], [cli.payload(sends[0]).hex(), cli.payload(sends[2]).hex()])
+        self.assertEqual(stand.expected_app_lines(scenario), ["[1001], seq=471", "[1001], seq=472"])
+        self.assertIn("edge: uart: dropped BAD_CRC, resyncing", [e.get("text") for e in scenario["events"]])
 
     def test_wirehex_matches_encoded_fields(self):
         """UT-CI-168 message.wireHex и message.fields в каждом сценарии | байты по fields (lmash_v1.from_json) равны bytes.fromhex(wireHex), длина 54 | успешный"""
@@ -259,6 +280,20 @@ class BrokenScenarios(unittest.TestCase):
         scenario = self.base()
         scenario["events"][0]["text"] = "edge: connected to broker"
         self.assertEqual(first_event_problem(scenario), "first expect is not 'edge: reading frames from'")
+
+    def test_uart_send_is_framed_by_default(self):
+        """UT-CI-195 uart.send hex=54 байта | на проводе 59 байт: A5 5A 36, нагрузка, CRC; raw=true — как есть | успешный"""
+        data = bytes(range(54))
+        wire = cli.uart_wire({"hex": data.hex()})
+        self.assertEqual((len(wire), wire[:3], wire[3:57]), (59, bytes.fromhex("a55a36"), data))
+        self.assertEqual(cli.uart_wire({"hex": data.hex(), "raw": True}), data)
+
+    def test_uart_raw_must_be_boolean(self):
+        """UT-CI-196 uart.send raw='yes' | cli.CliError 'event.raw: expected a boolean' | отрицательный"""
+        scenario = self.base()
+        scenario["events"][1] = {"action": "uart.send", "port": "sensor", "hex": "00", "raw": "yes"}
+        with self.assertRaisesRegex(cli.CliError, "event.raw: expected a boolean"):
+            cli.validate(scenario)
 
     def test_first_event_rule_rejects_uart_send_first(self):
         """UT-CI-182 первым событием стоит uart.send | 'first event is not stdout.expect' | отрицательный"""

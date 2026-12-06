@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import cli
 import shell
+from framing import uart_frame
 from lmash_v1 import ProtocolError, from_json
 
 
@@ -68,7 +69,7 @@ class CliTests(unittest.TestCase):
                 device = emulator.resources["uart:sensor"][2]
                 with open(device, "rb", buffering=0) as receiver:
                     emulator.load(str(path), "sensor")
-                    self.assertEqual(receiver.read(54), bytes.fromhex(WIRE))
+                    self.assertEqual(receiver.read(59), uart_frame(bytes.fromhex(WIRE)))
             finally:
                 emulator.close()
 
@@ -86,7 +87,7 @@ class CliTests(unittest.TestCase):
                 emulator.up("uart", "sensor", {})
                 with open(emulator.resources["uart:sensor"][2], "rb", buffering=0) as receiver:
                     emulator.load(str(path), None)
-                    self.assertEqual(receiver.read(54), bytes.fromhex(WIRE))
+                    self.assertEqual(receiver.read(59), uart_frame(bytes.fromhex(WIRE)))
             finally:
                 emulator.close()
         scenario["events"][0]["port"] = "missing"

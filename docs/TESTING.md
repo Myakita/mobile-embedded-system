@@ -18,7 +18,7 @@
 | ID | Граница | Что проходит | Статус |
 |---|---|---|---|
 | IP-1 | мок → `emulator/cli.py` | сценарий JSON, кодек `emulator/lmash_v1.py`, сверка `wireHex` с `protocol/vectors/` | есть (`emulator/tests/test_cli.py`) |
-| IP-2 | `cli.py` → edge | 54 байта LMash v1 через pty (в образе — дополнительный serial QEMU на порту `0x2e8`) | есть: `EDGE=host` и `EDGE=qemu` |
+| IP-2 | `cli.py` → edge | 54 байта LMash v1 в рамке К-1 (59 байт, `protocol/spec/uart-framing-v1.md`) через pty (в образе — дополнительный serial QEMU на порту `0x2e8`) | есть: `EDGE=host` и `EDGE=qemu` |
 | IP-3 | edge → брокер | MQTT 8883, TLS, логин, QoS 0 для TELEMETRY и QoS 1 для COMMAND; топик `<root>/<path>/telemetry/to/<dst>/from/<src>` как в `MqttTopicBuilder` приложения | есть (`rpi-app/`, #22) |
 | IP-4 | брокер → приложение | подписка приложения, разбор пакета (`LMashPayload`) | есть (`stand.yml`, #26) |
 | IP-5 | приложение → брокер → edge | COMMAND в обратную сторону | вне объёма этого этапа |
@@ -44,8 +44,9 @@ CAN, I²C и GPIO у `cli.py` есть как самостоятельные и�
 
 Что не выразить на стороне `cli.py`, проверяет `ci/stand.py`: **каждый валидный** кадр LMash v1 из
 `uart.send` должен дойти до брокера байт в байт и по порядку, а **невалидный** (не 54 байта,
-`version != 1`, неизвестный `messageType`) не должен дойти. Ожидание считается из самого сценария
-(`cli.payload(event)`) по смещениям протокола, независимо от кода edge на C++: две реализации
+`version != 1`, неизвестный `messageType`, испорченная рамка) не должен дойти. Ожидание считается из самого
+сценария: байты всех `uart.send` порта склеиваются в поток, как их кладёт на провод `cli.py`, поток
+разбирается эталонным приёмником К-1 (`emulator/framing.py`), и каждая нагрузка проверяется по смещениям протокола, независимо от кода edge на C++: две реализации
 сверяют друг друга. Подписчик (пользователь `app`) встаёт на `<root>/#` до старта сценария, а после
 него харнес ждёт доставки и ещё секунду проверяет, что лишнего ничего не пришло. Поэтому сценарию
 не нужен отдельный блок «ожидания», и он не может разойтись с тем, что реально отправлено.
@@ -55,12 +56,12 @@ CAN, I²C и GPIO у `cli.py` есть как самостоятельные и�
 `connected` раньше, чем открывает tty, и кадр, посланный в это окно, в QEMU может потеряться
 (так один раз упал `stand.yml` на E2E-02 без изменений кода).
 
-**Ограничение: кадр короче 54 байт.** Edge режет поток UART на 54 байта и не ресинхронизируется:
-короткий кадр склеивается со следующим, на брокер уходит искажённый кадр, а все дальнейшие сдвинуты.
-Поэтому «размер ≠ 54 не доходит до брокера» сквозным сценарием не проверить, а неизвестный
-`messageType` сквозного сценария пока не имеет; его проверяет только юнит-тест `test_lmash`
-(`make test`, не `make e2e`). Если для реального UART понадобится граница кадра, это пауза между
-байтами или маркер в протоколе, а не правка сценария.
+**Обрамление UART (К-1, с 1.0.0).** `uart.send` кладёт нагрузку в рамку `A5 5A | LEN | payload | CRC-16`
+(`protocol/spec/uart-framing-v1.md`); с `"raw": true` байты уходят как есть — так сценарий подаёт обрывок
+или мусор. Edge ищет рамку по маркеру и проверяет CRC: испорченный кусок стоит только себя
+(`edge: uart: dropped BAD_CRC, resyncing` или `BAD_LENGTH`), следующие кадры доходят. Это проверяют
+E2E-05 и ctest `uart_framing` (все векторы `protocol/vectors/uart/`, целиком, по байту и кусками по 7).
+Образ до 1.0.0 ждал «голые» 54 байта: со сценариями 1.0.0 он не работает, и наоборот.
 
 Минимальный пример (E2E-01):
 
@@ -123,6 +124,8 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | E2E-01 | телеметрия дошла | брокер с TLS+ACL, edge запущен | `uart.send` пакета из `telemetry-v1.json` | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex`, топик соответствует схеме | host, qemu | #22, #25 | **есть** (host и qemu) |
 | E2E-02 | битый кадр отброшен | то же | `uart.send` кадра с `version = 2`, затем валидного | edge печатает `dropped frame: unsupported LMash version 2`; на брокер пришёл только валидный кадр | host, qemu | #22 | **есть** (host и qemu) |
 | E2E-03 | команда дошла с QoS 1 | то же | `uart.send` кадра COMMAND (`commandType = RETURN`) из `tests/e2e/E2E-03-command-qos.json` | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex` в топике команды с QoS 1 (сверка в `ci/stand.py`) | host, qemu | — | **есть** (host и qemu) |
+| E2E-04 | неизвестный `messageType` отброшен | то же | `uart.send` кадра из `lmash-errors/unknown-message-type.json`, затем валидного | edge печатает `dropped frame: unknown messageType 2`; на брокер пришёл только валидный кадр | host, qemu | #33 | **есть** (host и qemu) |
+| E2E-05 | обрывок кадра не сдвигает поток | то же | валидный кадр, 30 сырых байт (`raw`) обрывка рамки, валидный кадр (вектор `short-frame-in-middle`) | edge печатает `dropped BAD_CRC, resyncing`; на брокер пришли оба валидных кадра по порядку, приложение сохранило `seq=471` и `seq=472` | host, qemu | #33, #39 | **есть** (host и qemu) |
 | BROKER-01 | ACL брокера | брокер стенда | чужой пользователь читает и пишет на `mes/smoke/#` | чужой не получает сообщений, посторонний publish не доставлен | `make stand` | #22 | есть (`emulator/stand/smoke.sh`) |
 | STAND-01 | приложение приняло пакет | стенд из E2E-01/02 + Android-эмулятор с приложением | та же отправка; `ci/stand.py --android` | в logcat приложения есть подключение, подписка и `Телеметрия сохранена от бойца [userId], seq=N` для каждого валидного TELEMETRY-кадра и только для них | `stand.yml` | #26 | **есть** (проверка внутри каждого сценария) |
 
@@ -132,7 +135,7 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | Задача | Исполнитель | Что покрыть |
 |---|---|---|
 | #32 | vladislavwrr | по тесту на каждый из четырёх интерфейсов (UART, CAN, I²C, GPIO); все поля кадра LMash v1 по `protocol/vectors/`; TELEMETRY и COMMAND |
-| #33 | Koumiss2 | кадр короче 54 байт и неизвестный `messageType` (`version != 1` уже покрывает E2E-02); edge с неверным паролем не публикует и завершается с ошибкой; брокер недоступен при старте и вернулся (edge переподключается и публикует) |
+| #33 | Koumiss2 | (кадр короче 54 байт и неизвестный `messageType` — E2E-05 и E2E-04); edge с неверным паролем не публикует и завершается с ошибкой; брокер недоступен при старте и вернулся (edge переподключается и публикует) |
 | #30 | vladislavwrr | сценарии периферия → edge, включая ошибки и некорректные данные, в этом же формате |
 | #29 | echo1nfin | сценарии приложения как получателя и источника команд: предусловие, действие, ожидаемый результат (формат таблицы выше) |
 
@@ -155,7 +158,7 @@ L0–L1 дают быструю обратную связь, но финальн
 
 ### Учебный термометр и debug-экран Android
 
-`make bench` (Makefile:56-61, зависимости в `ci/requirements-bench.txt`; запускается на Linux и внутри `make docker-check`) прогоняет `ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py` и `ci/stand_temperature.py` (с `--edge` и без). `make bench` не запускает: векторы AEAD (на стороне edge их проверяет ctest `edge_bench_envelope` из `make check`, Android-тест `BenchEnvelopeTest` — вручную), ACL по иерархии (`ci/stand_acl.py` внутри `make e2e`; экспорт прав из приложения — вручную), зашифрованные отсчёты и Android-часть — вручную, как описано ниже.
+`make bench` (Makefile:56-61, зависимости в `ci/requirements-bench.txt`; запускается на Linux и внутри `make docker-check`) прогоняет `ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py` и `ci/stand_temperature.py` (с `--edge` и без). `make bench` не запускает: векторы AEAD (на стороне edge их проверяет ctest `edge_bench_envelope` из `make check`, Android-тест `BenchEnvelopeTest` — в CI приложения, векторы из `protocol/vectors/envelope/`), ACL по иерархии (`ci/stand_acl.py` внутри `make e2e`; экспорт прав из приложения — вручную), зашифрованные отсчёты и Android-часть — вручную, как описано ниже.
 
 В отдельном процессе термометр публикует синтетический отсчёт 21,5 °C в
 `bench/temperature/sample`. При запущенном TLS-брокере стенда с актуальным ACL
@@ -250,9 +253,51 @@ AES-256-GCM и ChaCha20-Poly1305. Полезная нагрузка — текс
 1 байт длины IV, 12 байт IV, шифротекст и 16 байт тега. Алгоритм выбирается по
 профилю ключа. Данные AAD пустые. `edge --bench-verify-aead tests/crypto/bench-envelope.json`
 проверяет расшифровку и отклонение неверного ключа и изменённого тега
-для всех трёх профилей. Для прогона на Android тесту
-`com.example.mobile_embedded_system.security.BenchEnvelopeTest` передайте
-тот же JSON в аргументе instrumentation `benchVectors` в Base64.
+для всех трёх профилей. Тот же набор проверяет ctest `edge_envelope_vectors` на общем файле
+`protocol/vectors/envelope/aead-v1.json`. Тест
+`com.example.mobile_embedded_system.security.BenchEnvelopeTest` в CI приложения читает тот же
+`aead-v1.json` из assets androidTest; аргумент instrumentation `benchVectors` не нужен.
+
+### Векторы контрактов
+
+Контракты #37 описаны в `protocol/spec/`, их примеры лежат в `protocol/vectors/`. Эмулятор,
+edge и приложение читают один и тот же файл с диска и не вписывают ожидания руками. Столбец
+«Кто подключает» — задача, которая переводит контракт в код на стороне edge, приложения или стенда.
+
+| Контракт | Спецификация | Векторы | Кто читает (тест) | Кто подключает |
+|---|---|---|---|---|
+| К-1 обрамление UART | `protocol/spec/uart-framing-v1.md` | `protocol/vectors/uart/uart-framing-v1.json` | `emulator/tests/test_framing_spec.py` | #39 (cli.py, UartForwarder, edge) |
+| К-2 конверт шифрования | `protocol/spec/envelope-v1.md` | `protocol/vectors/envelope/aead-v1.json` | `emulator/tests/test_envelope_spec.py`; ctest `edge_envelope_vectors`; `BenchEnvelopeTest` | #41 (шифрование на edge), #42 (приложение) |
+| К-3 команда вниз, CHECK_IN | `protocol/spec/lmash-v1.md` | `protocol/vectors/command-check-in-v1.json`, `protocol/vectors/telemetry-check-in-response-v1.json` | `emulator/tests/test_lmash_v1_spec.py`; `lmash_edge` (`rpi-app/tests/test_lmash_edge.cpp`) | #38 (подписка edge), #42 (статусы по биту 0x80) |
+| К-4 конфигурация | `protocol/spec/config-v1.md` | `protocol/vectors/config/config-v1.json` | `emulator/tests/test_config_spec.py` | #39 (приём на устройстве), #42 (сообщение config в приложении) |
+| К-5 прямое подключение | `protocol/spec/direct-v1.md` | `protocol/vectors/direct/direct-v1.json` | `emulator/tests/test_framing_spec.py` | #40 (прямой канал на edge), #42 (рамка и конверт в приложении) |
+| К-6 sequence | `protocol/spec/lmash-v1.md` | `protocol/vectors/sequence/sequence-v1.json` | `emulator/tests/test_lmash_contract_spec.py` | #39 (хранение на edge), #42 (приложение) |
+| К-7 LMesh | `protocol/spec/lmesh-v1.md` | `protocol/vectors/lmesh/lmesh-v1.json` | `emulator/tests/test_lmesh_spec.py` | #40 (заголовок в mesh_temperature.py), #43 (UDP-радио в QEMU, W1) |
+| К-8 два IP-пути | `protocol/spec/ip-paths-v1.md` | `protocol/vectors/ip-paths/ip-paths-v1.json` | `emulator/tests/test_ip_paths_spec.py` | #38 (edge), #43 (два ретранслятора стенда) |
+| Классы ошибок LMash | `protocol/spec/lmash-v1.md` | `protocol/vectors/lmash-errors/*.json` (5 файлов) | `emulator/tests/test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest`; тесты приёма `MqttTransportManagerTest`, `DirectConnectionManagerTest` | в #37: edge (G2), приложение (A1) |
+
+Файлы векторов и их читатели (14 файлов в `protocol/vectors/`):
+
+| Файл | Контракт | Кто читает |
+|---|---|---|
+| `command-check-in-v1.json` | К-3 | `test_lmash_v1_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `telemetry-check-in-response-v1.json` | К-3 | `test_lmash_v1_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `lmash-errors/unsupported-version.json` | классы LMash | `test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest`; `MqttTransportManagerTest`, `DirectConnectionManagerTest` |
+| `lmash-errors/unknown-message-type.json` | классы LMash | `test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `lmash-errors/unknown-message-type-high.json` | классы LMash | `test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `lmash-errors/bad-length-53.json` | классы LMash | `test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `lmash-errors/bad-length-55.json` | классы LMash | `test_lmash_contract_spec.py`; `lmash_edge`; `ProtocolVectorsTest` |
+| `envelope/aead-v1.json` | К-2 | `test_envelope_spec.py`; `edge_envelope_vectors`; `BenchEnvelopeTest` |
+| `uart/uart-framing-v1.json` | К-1 | `test_framing_spec.py` |
+| `direct/direct-v1.json` | К-5 | `test_framing_spec.py` |
+| `sequence/sequence-v1.json` | К-6 | `test_lmash_contract_spec.py` |
+| `lmesh/lmesh-v1.json` | К-7 | `test_lmesh_spec.py` |
+| `config/config-v1.json` | К-4 | `test_config_spec.py` |
+| `ip-paths/ip-paths-v1.json` | К-8 | `test_ip_paths_spec.py` |
+
+- `tests/crypto/bench-envelope.json` остаётся фикстурой `edge_bench_envelope`, общий файл — `protocol/vectors/envelope/aead-v1.json`.
+- `rpi-app/bench_envelope.cpp` — проверочная функция, не боевой кодек; шифрование на пути кадра — #41.
+- edge различает UNSUPPORTED_CRYPTO, UNKNOWN_KEY и “не расшифровалось”; DECRYPTION_FAILED и AUTHENTICATION_FAILED — только приложение.
 
 ### Синтетическая траектория GNSS и IMU
 

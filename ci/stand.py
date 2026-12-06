@@ -33,6 +33,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "emulator"))
 
 import cli  # noqa: E402  (needs the path above)
+import framing  # noqa: E402
 
 PACKAGE = "com.example.mobile_embedded_system"
 LOG_TAG = "MqttTransport"
@@ -66,16 +67,26 @@ def read_env(path: Path) -> dict:
     return values
 
 
+def uart_payloads(scenario: dict) -> list:
+    """Payloads a K-1 receiver takes out of each UART port's byte stream, in send order.
+
+    The stream is what cli.py puts on the wire (framed, or raw bytes as is), so a short or garbled
+    chunk costs only itself here exactly as the spec says it must in edge.
+    """
+    streams: dict = {}
+    for event in scenario.get("events", []):
+        if event["action"] == "uart.send":
+            streams[event["port"]] = streams.get(event["port"], b"") + cli.uart_wire(event)
+    return [data for stream in streams.values() for data in framing.uart_deframe(stream)["payloads"]]
+
+
 def expected_lines(scenario: dict, root: str) -> list:
     """What the broker must see: "<topic> <qos> <payload hex>" per valid LMash v1 frame sent over UART.
 
     Written against the protocol (struct offsets), not against edge's C++, so the two check each other.
     """
     lines = []
-    for event in scenario.get("events", []):
-        if event["action"] != "uart.send":
-            continue
-        data = cli.payload(event)
+    for data in uart_payloads(scenario):
         if len(data) != FRAME_SIZE or data[0] != 1 or data[1] not in MESSAGE_TYPES:
             continue
         (destination,) = struct.unpack_from("<Q", data, DESTINATION_AT)
@@ -89,10 +100,7 @@ def expected_lines(scenario: dict, root: str) -> list:
 def expected_app_lines(scenario: dict) -> list:
     """What the app logs per valid TELEMETRY frame (MqttTransportManager: "... [userId], seq=N")."""
     lines = []
-    for event in scenario.get("events", []):
-        if event["action"] != "uart.send":
-            continue
-        data = cli.payload(event)
+    for data in uart_payloads(scenario):
         if len(data) != FRAME_SIZE or data[0] != 1 or data[1] != 0:
             continue
         (user,) = struct.unpack_from("<Q", data, USER_AT)

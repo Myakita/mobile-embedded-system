@@ -123,6 +123,22 @@ class ExpectedLines(unittest.TestCase):
         events = [send(a), send(frame(version=2)), send(frame(size=53)), send(b)]
         self.assertEqual(stand.expected_lines({"events": events}, ROOT), [line_for(a), line_for(b)])
 
+    def test_raw_short_chunk_costs_only_itself(self):
+        """UT-CI-192 валидный A, raw: первые 30 байт кадра в рамке K-1, валидный B | A и B, по порядку | успешный"""
+        a, b = frame(dest=10), frame(dest=20)
+        short = {**send(stand.cli.uart_wire(send(frame(dest=30)))[:30]), "raw": True}
+        self.assertEqual(stand.expected_lines({"events": [send(a), short, send(b)]}, ROOT), [line_for(a), line_for(b)])
+
+    def test_raw_unframed_frame_never_arrives(self):
+        """UT-CI-193 валидные 54 байта с raw=true (без рамки K-1, как слал эмулятор до 1.0.0) | [] | отрицательный"""
+        self.assertEqual(stand.expected_lines({"events": [{**send(frame()), "raw": True}]}, ROOT), [])
+
+    def test_raw_frame_split_over_two_events_arrives(self):
+        """UT-CI-194 один кадр в рамке, разрезанный на два raw-события | одна строка | граничный"""
+        wire = stand.cli.uart_wire(send(frame()))
+        events = [{**send(wire[:20]), "raw": True}, {**send(wire[20:]), "raw": True}]
+        self.assertEqual(stand.expected_lines({"events": events}, ROOT), [line_for(frame())])
+
     def test_non_uart_events_are_ignored(self):
         """UT-CI-14 события stdout.expect и can.send, без uart.send | [] | успешный"""
         events = [{"action": "stdout.expect", "text": "x"}, {"action": "can.send", "id": 1, "hex": "00"}]

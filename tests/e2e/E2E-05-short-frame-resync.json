@@ -1,0 +1,44 @@
+{
+  "devices": {
+    "uart": {
+      "sensor": {}
+    }
+  },
+  "process": [
+    "bash",
+    "ci/stand-edge.sh"
+  ],
+  "events": [
+    {
+      "action": "stdout.expect",
+      "text": "edge: reading frames from",
+      "timeout_ms": 180000
+    },
+    {
+      "action": "uart.send",
+      "port": "sensor",
+      "hex": "0100000504d701000080abe0662102aa1900000000e9030000000000000412837a00000000580e54007850335f3b21ee7a6c16824603"
+    },
+    {
+      "action": "stdout.expect",
+      "text": "edge: published 54 bytes",
+      "timeout_ms": 10000
+    },
+    {
+      "action": "uart.send",
+      "port": "sensor",
+      "raw": true,
+      "hex": "a55a360100000504d701000080abe0662102aa1900000000e90300000000"
+    },
+    {
+      "action": "uart.send",
+      "port": "sensor",
+      "hex": "0100008004d8010000bdabe0662102aa1900000000e9030000000000000412837a00000000580e54007850335f3b21ee7a6c16824603"
+    },
+    {
+      "action": "stdout.expect",
+      "text": "edge: uart: dropped BAD_CRC, resyncing",
+      "timeout_ms": 10000
+    }
+  ]
+}

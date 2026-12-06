@@ -262,7 +262,7 @@ def deliver(demo: Demo, wire: bytes) -> None:
     if demo.edge == "broker":
         publish(demo, wire)
     else:
-        os.write(demo.master(), wire)
+        os.write(demo.master(), cli.uart_wire({"hex": wire.hex()}))
 
 
 def parse_overrides(args: str) -> dict:

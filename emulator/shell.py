@@ -14,6 +14,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import cli
+from framing import uart_frame
 from lmash_v1 import ProtocolError, from_json
 
 
@@ -29,7 +30,7 @@ HELP = """Commands:
   help
   quit
 
-Scenario events: can.send (id, hex, extended), uart.send (port, message/hex/text),
+Scenario events: can.send (id, hex, extended), uart.send (port, message/hex/text, raw),
 i2c.set/expect (register, value), gpio.set/expect (line, value), after_ms.
 The message property accepts a protocol v1 vector or its fields object.
 """
@@ -108,8 +109,8 @@ class Emulator:
                 wire = from_json(document)
             except ProtocolError as error:
                 raise cli.CliError(f"{path}: {error}") from error
-            os.write(self.resources[key][0], wire)
-            print(f"sent LMash v1 ({len(wire)} bytes) to {key}")
+            os.write(self.resources[key][0], uart_frame(wire))
+            print(f"sent LMash v1 ({len(wire)} bytes, K-1 framed) to {key}")
             return
         config = cli.validate(document)
         if "process" in config:

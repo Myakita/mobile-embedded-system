@@ -26,3 +26,8 @@ add_test(NAME lmash_edge COMMAND test_lmash_edge)
 add_executable(test_mqtt_edge test_mqtt_edge.cpp)
 target_link_libraries(test_mqtt_edge PRIVATE edge_core)
 add_test(NAME mqtt_edge COMMAND test_mqtt_edge)
+
+add_executable(test_uart_framing test_uart_framing.cpp)
+target_link_libraries(test_uart_framing PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_uart_framing PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME uart_framing COMMAND test_uart_framing)

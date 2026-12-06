@@ -11,6 +11,7 @@
 #include "lmash.hpp"
 #include "mqtt.hpp"
 #include "telemetry.hpp"
+#include "uart_framing.hpp"
 
 #include <poll.h>
 
@@ -92,8 +93,9 @@ bool handle_can(CAN& can)
     return true;
 }
 
-// Cuts the UART byte stream into 54-byte LMash v1 frames and publishes each one, unchanged, to the
-// topic its header names. A frame that is not valid LMash v1 is dropped whole (no resync search).
+// Takes LMash v1 payloads out of the framed UART stream (K-1, uart_framing.hpp) and publishes each
+// one, unchanged, to the topic its header names. A bad frame is logged and skipped; the search
+// resumes at the next byte, so the frames after it still arrive.
 class UartForwarder
 {
 public:
@@ -140,11 +142,18 @@ public:
                          uart_.last_error().empty() ? "closed" : uart_.last_error().c_str());
             return false;
         }
-        pending_.insert(pending_.end(), buffer, buffer + count);
-        while (pending_.size() >= LMASH_V1_SIZE)
+        for (const UartDeframer::Item& item : deframer_.feed(buffer, count))
         {
-            forward(pending_.data());
-            pending_.erase(pending_.begin(), pending_.begin() + LMASH_V1_SIZE);
+            if (item.status == UartDeframer::Status::Ok)
+            {
+                forward(item.payload.data());
+            }
+            else
+            {
+                std::fprintf(stderr,
+                             "edge: uart: dropped %s, resyncing\n",
+                             item.status == UartDeframer::Status::BadCrc ? "BAD_CRC" : "BAD_LENGTH");
+            }
         }
         return true;
     }
@@ -176,7 +185,7 @@ private:
     UART uart_;
     Mqtt mqtt_;
     BrokerConfig config_;
-    std::vector<uint8_t> pending_;
+    UartDeframer deframer_;
 };
 
 int run(CAN& can, UartForwarder& forwarder)

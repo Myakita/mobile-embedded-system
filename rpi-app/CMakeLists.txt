@@ -7,7 +7,7 @@ pkg_check_modules(JSONC REQUIRED IMPORTED_TARGET json-c)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 # guard:deps:end
 
-add_library(edge_core telemetry.cpp broker_config.cpp lmash.cpp mqtt.cpp)
+add_library(edge_core telemetry.cpp broker_config.cpp lmash.cpp mqtt.cpp uart_framing.cpp)
 target_include_directories(edge_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${MOSQUITTO_INCLUDE_DIRS})
 target_link_libraries(edge_core PUBLIC periph ${MOSQUITTO_LIBRARIES})
 target_link_directories(edge_core PUBLIC ${MOSQUITTO_LIBRARY_DIRS})
@@ -20,5 +20,6 @@ set(BENCH_ENVELOPE_FIXTURE "${CMAKE_CURRENT_SOURCE_DIR}/../tests/crypto/bench-en
 if(EXISTS "${BENCH_ENVELOPE_FIXTURE}")
     add_test(NAME edge_bench_envelope COMMAND edge --bench-verify-aead "${BENCH_ENVELOPE_FIXTURE}")
 endif()
+add_test(NAME edge_envelope_vectors COMMAND edge --bench-verify-aead "${PROJECT_SOURCE_DIR}/protocol/vectors/envelope/aead-v1.json")
 
 add_subdirectory(tests)

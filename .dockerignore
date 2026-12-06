@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!check.py
+!container-entry.sh
+!guest/
+!guest/init.sh
+!guest/samples.jsonl

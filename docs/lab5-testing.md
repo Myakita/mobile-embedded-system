@@ -31,7 +31,7 @@
 | эмулятор, Python | 175 | unit |
 | ci, Python | 184 | unit + проверка файлов сценариев |
 | Android, JUnit 4 | 216 (всего 267 с прежними) | unit |
-| интеграционные сценарии `tests/e2e` | 2 (E2E-01, E2E-02) | e2e |
+| интеграционные сценарии `tests/e2e` | 3 (E2E-01…E2E-03) | e2e |
 
 ## 2. Тестовые сценарии
 
@@ -156,7 +156,7 @@
 | F-2 | `mobile_app` `UnitHierarchyManager.moveNode` | пути потомков перенесённого узла не пересчитываются | противоречит AC-02.1 (пересчёт topics при перемещении) |
 | F-3 | `mobile_app` `isSubordinate` | `isSubordinate(x, x)` истинно даже для отсутствующего пользователя; права «командира» зашиты по id 1001 и по слову в имени | слабая проверка полномочий (AC-02.2) |
 | F-4 | `mobile_app` `PositionStatusEvaluator` | метка из далёкого будущего даёт `CURRENT` | AC: пакет с недопустимой меткой не становится актуальным |
-| F-5 | `rpi-app` `Mqtt::publish` | всегда QoS 1; спецификация: QoS 0 для TELEMETRY | без брокера не проверить, в unit-тестах не отражено |
+| F-5 | `rpi-app` `Mqtt::publish` | всегда QoS 1; спецификация: QoS 0 для TELEMETRY | исправлено: QoS по типу сообщения, `rpi-app/lmash.cpp:47`; unit-тесты `qos_telemetry_is_zero` и `qos_command_is_one` (`rpi-app/tests/test_lmash_edge.cpp`), сценарий E2E-03 |
 | F-6 | `ci/stand.py` `write_junit` | управляющие символы в логе (ANSI, консоль QEMU) делают `junit.xml` невалидным XML | отчёт не читается именно при падении |
 | F-7 | `emulator/cli.py` | `timeout_ms = 0` у `stdout.expect` почти всегда даёт таймаут, даже если текст уже в логе; нехэшируемое значение в `action` даёт `TypeError` вместо `CliError` | мелкие дефекты валидации |
 | F-8 | `ci/guard.py` | проверка orphan-файлов по подстроке имени (`a.hpp` засчитывается из-за `data.hpp`); файл не закрывается в `check_file_length` | возможны ложные пропуски |
@@ -171,7 +171,7 @@
 | Android JUnit | Gradle: `./gradlew :app:testDebugUnitTest` в `mobile_app/`. Набор из 267 тестов чистой логики проверен через `javac` + `JUnitCore` (JUnit 4.13.2, Room-аннотации и заглушка `LiveData`) в контейнере `eclipse-temurin:17-jdk`; сам запуск Gradle на этой машине не проверялся (нет Android SDK) |
 
 Какие проверки автоматизируем в первую очередь: Python-спецификации и ctest уже входят в `make test` и `ci.yml`;
-следующий шаг — подключить `./gradlew testDebugUnitTest` в `ci.yml` (AC-09.1) и закрыть находки F-1…F-4.
+`./gradlew testDebugUnitTest` уже входит в job `android` в `ci.yml` (AC-09.1); следующий шаг — закрыть находки F-1…F-4.
 Входят ли тесты в Definition of Done: изменение в `emulator/`, `rpi-app/`, `ci/` считается готовым, только когда
 зелёные `make check` и `make e2e`.
 

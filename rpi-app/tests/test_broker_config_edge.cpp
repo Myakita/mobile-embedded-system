@@ -323,6 +323,59 @@ void load_empty_path_cannot_open()
     CHECK(!load_broker_config("", config, error));
     CHECK_EQ(error, std::string("cannot open "));
 }
+
+void publish_topic_two_lines_two_entries()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(parse(REQUIRED + "publish_topic=mesh-a/7F10/telemetry\npublish_topic=mesh-a/7F10/command\n",
+                config,
+                error));
+    // broker_config.cpp:64 inserts each value into the set
+    CHECK_EQ(config.publish_topics.size(), std::size_t(2));
+    // broker_config.cpp:64 inserts each value into the set
+    CHECK(config.publish_topics.count("mesh-a/7F10/telemetry") == 1);
+    // broker_config.cpp:64 inserts each value into the set
+    CHECK(config.publish_topics.count("mesh-a/7F10/command") == 1);
+}
+
+void publish_topic_empty_value_rejected()
+{
+    BrokerConfig config;
+    std::string error;
+    // broker_config.cpp:59 an empty value fails the check
+    CHECK(!parse(REQUIRED + "publish_topic=\n", config, error));
+    // broker_config.cpp:61 error text for the rejected value
+    CHECK_EQ(error, std::string("line 4: publish_topic must name an exact MQTT topic"));
+}
+
+void publish_topic_wildcards_rejected()
+{
+    const char* bad[] = {"a/+/b", "a/#"};
+    for (const char* value : bad)
+    {
+        BrokerConfig config;
+        std::string error;
+        // broker_config.cpp:59 a '+' or '#' anywhere in the value fails the check
+        CHECK(!parse(REQUIRED + "publish_topic=" + value + "\n", config, error));
+        // broker_config.cpp:61 error text for the rejected value
+        CHECK_EQ(error, std::string("line 4: publish_topic must name an exact MQTT topic"));
+        // broker_config.cpp:64 nothing is inserted when the check fails
+        CHECK(config.publish_topics.empty());
+    }
+}
+
+void publish_topics_cleared_on_next_parse()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(parse(REQUIRED + "publish_topic=a/b\n", config, error));
+    // broker_config.cpp:64 the first parse inserted one topic
+    CHECK_EQ(config.publish_topics.size(), std::size_t(1));
+    CHECK(parse(REQUIRED, config, error));
+    // broker_config.cpp:122 the second parse clears the list before reading lines
+    CHECK(config.publish_topics.empty());
+}
 } // namespace
 
 int main()
@@ -358,6 +411,10 @@ int main()
         {"load_from_file_ok", load_from_file_ok},
         {"load_from_file_error_has_path_prefix", load_from_file_error_has_path_prefix},
         {"load_empty_path_cannot_open", load_empty_path_cannot_open},
+        {"publish_topic_two_lines_two_entries", publish_topic_two_lines_two_entries},
+        {"publish_topic_empty_value_rejected", publish_topic_empty_value_rejected},
+        {"publish_topic_wildcards_rejected", publish_topic_wildcards_rejected},
+        {"publish_topics_cleared_on_next_parse", publish_topics_cleared_on_next_parse},
     };
     return ut::run(cases);
 }

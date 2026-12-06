@@ -269,6 +269,22 @@ void message_type_only_zero_and_one_accepted()
     }
 }
 
+void qos_telemetry_is_zero()
+{
+    Header h;
+    h.message_type = 0;
+    const Frame frame = encode(h); // messageType at offset 1 (lmash.cpp:10 MESSAGE_TYPE_AT)
+    CHECK_EQ(lmash_qos(frame.data()), 0);
+}
+
+void qos_command_is_one()
+{
+    Header h;
+    h.message_type = 1;
+    const Frame frame = encode(h); // messageType at offset 1 (lmash.cpp:10 MESSAGE_TYPE_AT)
+    CHECK_EQ(lmash_qos(frame.data()), 1);
+}
+
 void size_error_wins_over_version_error()
 {
     std::array<uint8_t, 53> buffer {};
@@ -486,6 +502,8 @@ int main()
         {"message_type_two_rejected", message_type_two_rejected},
         {"message_type_255_rejected", message_type_255_rejected},
         {"message_type_only_zero_and_one_accepted", message_type_only_zero_and_one_accepted},
+        {"qos_telemetry_is_zero", qos_telemetry_is_zero},
+        {"qos_command_is_one", qos_command_is_one},
         {"size_error_wins_over_version_error", size_error_wins_over_version_error},
         {"version_error_wins_over_message_type_error", version_error_wins_over_message_type_error},
         {"failed_frames_leave_topic_untouched", failed_frames_leave_topic_untouched},

@@ -1,6 +1,6 @@
 # Система мониторинга и управления распределённой телеметрической сетью
 
-> Запустить проверки или поднять тестовый стенд: [§15.1](#151-cicd-и-тестовый-стенд-быстрый-старт) или `make help`.
+> Запустить проверки или поднять тестовый стенд: [§15.1](#151-cicd-и-тестовый-стенд-быстрый-старт) или `make help`. Для проверяющего — [`docs/REVIEWER.md`](docs/REVIEWER.md).
 
 ## 1. Участники
 
@@ -530,11 +530,13 @@ Yocto используется для образа эмулируемого Linu
 | проверить свой коммит перед push (Linux) | `make check` | сборка, тесты, `ci/guard.py` |
 | то же на Mac (periph собирается только на Linux) | `make docker-check` | то же + сценарии в Docker (`ubuntu:24.04`) |
 | прогнать сценарии с edge на своей машине (Linux) | `make e2e` или `make e2e SCENARIO=tests/e2e/<файл>.json` | `build/stand/junit.xml` и логи по сценариям |
-| поднять весь стенд из артефактов CI (Linux, Mac) | `make fullstand` (`RUN=<id>` — конкретный прогон, `ANDROID=skip` — без приложения) | образ в QEMU + брокер + эмулятор; приложение, если запущен Android-эмулятор |
+| нативные проверки из 15.2 (Linux, или внутри `make docker-check`; векторы AEAD на стороне edge проверяет `make check`, Android-часть — вручную, см. [`docs/TESTING.md`](docs/TESTING.md)) | `make bench` (нужен `ci/requirements-bench.txt`) | скрипты 15.2 по порядку |
+| поднять весь стенд из артефактов CI (Linux, Mac) | `make fullstand` (`RUN=<id>` — конкретный прогон, `ANDROID=skip` — без приложения, `BUNDLE=<каталог>` — уже скачанный бандл, без `gh`) | образ в QEMU + брокер + эмулятор; приложение, если запущен Android-эмулятор. После сценариев стенд гасится; чтобы оставить его поднятым, используйте `make demo` |
 | показать работу стенда вживую: отправить кадр, свои значения, битый кадр | `make demo` | сам выбирает, что можно запустить (QEMU, Android — по желанию); подробности [`docs/DEMO.md`](docs/DEMO.md) |
+| демо с edge внутри контейнера (Mac или Linux с Docker, без приложения) | `make docker-demo` | то же, что `make demo`, в `ubuntu:24.04`; подробности [`docs/DEMO.md`](docs/DEMO.md) |
 | MQTT-брокер: TLS и права доступа | `make stand` (нужен Docker) | `PASS` по каждой проверке |
 
-Для `make fullstand` нужны `gh` (`gh auth login`), QEMU, `mosquitto` и `zstd`: на Linux `apt install qemu-system-x86 mosquitto mosquitto-clients zstd`, на Mac `brew install qemu mosquitto zstd`. Часть с приложением дополнительно требует Android SDK и запущенного эмулятора (`adb devices`).
+Для `make fullstand` нужны `gh` (`gh auth login`; не нужен с `BUNDLE=<каталог>`), QEMU, `mosquitto`, `zstd` и `openssl`: на Linux `apt install gh qemu-system-x86 mosquitto mosquitto-clients zstd openssl`, на Mac `brew install gh qemu mosquitto zstd`. Пакеты для `make check` на Linux — в [`ci/dev.Dockerfile`](ci/dev.Dockerfile) (строки 8–11). Часть с приложением дополнительно требует Android SDK и запущенного эмулятора (`adb devices`).
 
 **Как добавить сценарий.** Скопируйте `tests/e2e/E2E-01-telemetry.json`, измените `events`, проверьте формат командой `python3 emulator/cli.py validate <файл>` и запустите `make docker-check` (Mac) или `make e2e SCENARIO=<файл>` (Linux). Правок workflow не нужно: после push сценарий подхватят `ci.yml`, `image.yml` и `stand.yml`. Каждый валидный кадр LMash из `uart.send` должен дойти до брокера байт в байт, невалидный — не дойти; ожидание считается из самого сценария ([`docs/TESTING.md`](docs/TESTING.md)).
 
@@ -546,6 +548,7 @@ Yocto используется для образа эмулируемого Linu
 | `image.yml` | push в `main` по путям образа и стенда, пн и чт 04:00 UTC, вручную | `yocto-image`, `e2e-qemu-logs`, `yocto-boot` |
 | `stand.yml` | после зелёного `image.yml`, вручную | `stand-report`, `stand-bundle` |
 | `full.yml` | тег `full-*` (`git tag full-N <sha> && git push origin full-N`), пн 03:00 UTC | модули ядра (vcan, i2c-stub, gpio-sim) и MQTT-стенд |
+| `release.yml` | тег `v*`; собирает prerelease из стенд-бандла того же коммита; до первого тега не запускался | бандл, `junit.xml` (GitHub Release) |
 
 **Как смотреть результат**
 

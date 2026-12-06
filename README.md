@@ -2,6 +2,57 @@
 
 > Запустить проверки или поднять тестовый стенд: [§15.1](#151-cicd-и-тестовый-стенд-быстрый-старт) или `make help`. Для проверяющего — [`docs/REVIEWER.md`](docs/REVIEWER.md).
 
+## Запуск
+
+Текущий выпуск — [v1.0.0](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.0.0): эмулятор
+устройства, edge в образе Yocto, брокер MQTT с TLS и Android-приложение. Что в него вошло и чего в нём нет —
+[`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md). Команды ниже проверены на Mac (Apple silicon) и Linux.
+
+**1. Рабочая копия на теге выпуска.** Образ и сценарии должны быть из одного выпуска: с 1.0.0 кадры по UART
+идут в рамке К-1, и образ v0.9 их не понимает.
+
+```bash
+git clone --recurse-submodules --branch v1.0.0 https://github.com/Myakita/mobile-embedded-system.git
+cd mobile-embedded-system
+```
+
+**2. Без QEMU и Android: только Docker.** Собирает edge, гоняет тесты и сценарии E2E-01…05 внутри `ubuntu:24.04`
+(на Mac это единственный способ собрать edge).
+
+```bash
+make docker-check
+make docker-demo
+```
+
+В демо: `t` — кадр телеметрии, `b` — битый кадр (edge его отбрасывает), `n 5` — серия, `q` — выход.
+
+**3. Весь стенд из файлов выпуска: образ в QEMU + брокер + эмулятор.** Нужны QEMU, `mosquitto`, `zstd`, `openssl`
+(Mac: `brew install qemu mosquitto zstd gh`; Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd openssl gh`).
+
+```bash
+gh release download v1.0.0 -D build/stand-bundle -p bzImage -p rootfs.ext4.zst -p 'app-*.apk' -p '*revisions.txt' -p SHA256SUMS
+BUNDLE=build/stand-bundle ANDROID=skip make fullstand
+```
+
+Без `gh` те же файлы можно скачать со страницы выпуска в `build/stand-bundle/`. `make fullstand` сверяет
+`SHA256SUMS`, загружает образ и прогоняет сценарии; итог — `PASS` по каждому и `build/stand/junit.xml`. На Mac
+без KVM один сценарий идёт ~6 с. Чтобы стенд остался поднятым и кадры можно было слать руками, вместо
+`make fullstand` запустите `make demo` (берёт образ из того же `build/stand-bundle/`, [`docs/DEMO.md`](docs/DEMO.md)).
+
+**4. С Android-приложением.** Запустите эмулятор Android (`adb devices` показывает `emulator-…`) и уберите
+`ANDROID=skip`: стенд сам поставит `app-debug.apk`, направит его на свой брокер и проверит по logcat, что каждый
+кадр сохранён (`Телеметрия сохранена от бойца [1001], seq=471`). На телефон ставится подписанная сборка:
+
+```bash
+adb install build/stand-bundle/app-release.apk
+```
+
+Сертификат подписи — SHA-256 `9419f1b37efd58a24064eabe08c4008eed1c3feec1d9a93b8a8a0c52caaafb07`
+(`apksigner verify --print-certs app-release.apk`).
+
+**5. Собрать образ самому** (только Linux, часы на холодную сборку): `make image`, затем `make qemu`; в консоли
+гостя должна появиться строка `edge: listening on`. Подробности — [`docs/CI.md`](docs/CI.md), раздел Yocto.
+
 ## 1. Участники
 
 | ФИО | Ник на гит-платформе | Зона ответственности |
@@ -548,7 +599,7 @@ Yocto используется для образа эмулируемого Linu
 | `image.yml` | push в `main` по путям образа и стенда, пн и чт 04:00 UTC, вручную | `yocto-image`, `e2e-qemu-logs`, `yocto-boot` |
 | `stand.yml` | после зелёного `image.yml`, вручную | `stand-report`, `stand-bundle` |
 | `full.yml` | тег `full-*` (`git tag full-N <sha> && git push origin full-N`), пн 03:00 UTC | модули ядра (vcan, i2c-stub, gpio-sim) и MQTT-стенд |
-| `release.yml` | тег `v*` на коммите с зелёными `ci`, `full`, `image`, `stand`; публикует prerelease и проверяет откат на прошлый `v*` его же сценариями; тег без `-` после зелёного отката становится выпуском (Latest остаётся у `thermometer-v*`) | бандл, `junit.xml`, `image.manifest` (GitHub Release), `rollback-report` |
+| `release.yml` | тег `v*` на коммите с зелёными `ci`, `full`, `image`, `stand`; публикует prerelease и проверяет откат на прошлый `v*` его же сценариями; тег без `-` после зелёного отката становится выпуском (пометку Latest workflow сам не ставит) | бандл, `junit.xml`, `image.manifest` (GitHub Release), `rollback-report` |
 
 **Как смотреть результат**
 

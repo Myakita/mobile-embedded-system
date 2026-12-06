@@ -304,6 +304,12 @@ def run_scenario(path: Path, out: Path, env: dict, apk: "Path | None" = None) ->
                 android.stop()
 
 
+def parse_received(line: str):
+    """Split one received.txt line into (topic, qos, hex payload); None if it does not have exactly three fields."""
+    parts = line.split()
+    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
 def write_junit(results: list, path: Path) -> None:
     failures = sum(1 for _, _, problem in results if problem)
     suite = ET.Element("testsuite", name="stand", tests=str(len(results)), failures=str(failures))
@@ -347,7 +353,10 @@ def main(argv: list) -> int:
             print("     " + problem.replace("\n", "\n     "))
         else:
             for line in (args.out / path.stem / "received.txt").read_text().splitlines():
-                topic, qos, hex_payload = line.split()
+                parsed = parse_received(line)
+                if parsed is None:
+                    continue
+                topic, qos, hex_payload = parsed
                 print(f"     broker got {len(hex_payload) // 2} bytes on {topic} at QoS {qos}")
     write_junit(results, args.out / "junit.xml")
     return 1 if any(problem for _, _, problem in results) else 0

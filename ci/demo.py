@@ -210,7 +210,10 @@ def sources(demo: Demo) -> dict:
 
 def shown(demo: Demo, name: str, line: str) -> str:
     if name == BROKER:
-        topic, qos, hex_payload = line.split()
+        parsed = stand.parse_received(line)
+        if parsed is None:
+            return line
+        topic, qos, hex_payload = parsed
         same = ", совпадает с отправленным" if hex_payload in demo.sent else ""
         return f"{topic} ({len(hex_payload) // 2} байт, QoS {qos}{same})"
     return line

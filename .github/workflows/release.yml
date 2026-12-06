@@ -1,0 +1,59 @@
+name: release
+
+# Tag v* -> GitHub Release (prerelease) built from a stand-bundle that stand.yml already made.
+# The bundle is taken from stand.yml; this workflow builds nothing.
+# The tag must sit on the commit on which image.yml ran: stand.yml's bundle is checked against HEAD.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  actions: read # download the bundle and report of a stand.yml run
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick a stand.yml run built from this commit
+        id: pick
+        run: |
+          sha=$(git rev-parse HEAD)
+          found=
+          for run in $(gh run list --workflow stand.yml --status success --limit 5 --json databaseId --jq '.[].databaseId'); do
+            rm -rf release
+            gh run download "$run" -n stand-bundle -D release || continue
+            if grep -qx "system=$sha" release/revisions.txt && grep -qx "system=$sha" release/image-revisions.txt; then
+              found=$run
+              break
+            fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::no successful stand.yml run whose bundle and image were both built from $sha; run image.yml on this commit, wait for stand.yml, then move the tag"
+            exit 1
+          fi
+          echo "run=$found" >> "$GITHUB_OUTPUT"
+
+      - name: Download the stand report
+        run: |
+          gh run download "${{ steps.pick.outputs.run }}" -n stand-report -D report
+
+      - name: Verify the bundle
+        run: |
+          cd release
+          sha256sum -c SHA256SUMS
+          for f in bzImage rootfs.ext4.zst app-debug.apk revisions.txt image-revisions.txt; do
+            [ -s "$f" ] || { echo "::error::bundle has no $f"; exit 1; }
+          done
+          cd ..
+          cp report/junit.xml junit.xml
+          sha256sum junit.xml > junit.xml.sha256
+
+      - name: Create the release
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* junit.xml junit.xml.sha256 --prerelease --title "$GITHUB_REF_NAME" --notes-file release/revisions.txt

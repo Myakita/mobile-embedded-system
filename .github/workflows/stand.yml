@@ -7,7 +7,7 @@ name: stand
 #
 # Runs after a green image.yml (which publishes the image artifact) or by hand. Artifacts:
 #   stand-report  junit.xml, per-scenario logs, the app's logcat and a screenshot
-#   stand-bundle  image + APK + revisions.txt + SHA256SUMS, enough to bring the stand up elsewhere
+#   stand-bundle  image + APK + revisions.txt + image-revisions.txt (the image's own) + SHA256SUMS, enough to bring the stand up elsewhere
 #                 with `make fullstand` without building anything
 on:
   workflow_run:
@@ -114,8 +114,9 @@ jobs:
         if: always()
         run: |
           mkdir -p build/stand-bundle
-          cp build/yocto-image/bzImage build/yocto-image/rootfs.ext4.zst build/stand-bundle/ 2>/dev/null || true
-          cp mobile_app/app/build/outputs/apk/debug/app-debug.apk build/stand-bundle/ 2>/dev/null || true
+          cp build/yocto-image/bzImage build/yocto-image/rootfs.ext4.zst build/stand-bundle/
+          cp mobile_app/app/build/outputs/apk/debug/app-debug.apk build/stand-bundle/
+          cp build/yocto-image/revisions.txt build/stand-bundle/image-revisions.txt
           {
             echo "system=$(git rev-parse HEAD)"
             echo "mobile_app=$(git -C mobile_app rev-parse HEAD)"
@@ -148,4 +149,4 @@ jobs:
           name: stand-bundle
           path: build/stand-bundle/*
           retention-days: 14
-          if-no-files-found: warn
+          if-no-files-found: error

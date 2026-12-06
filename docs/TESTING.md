@@ -86,7 +86,7 @@ CAN, I²C и GPIO у `cli.py` есть как самостоятельные и�
 | Один сценарий | `make e2e SCENARIO=tests/e2e/E2E-01-telemetry.json` | **есть** |
 | Режим edge | `EDGE=host` (по умолчанию, секунды) и `EDGE=qemu` (образ в QEMU, `IMAGE_DIR=<каталог с bzImage и rootfs.ext4[.zst]>`): **есть** | |
 | Весь стенд из артефактов CI | `make fullstand [RUN=<id>]` (см. [CI.md](CI.md), «Полный стенд») | **есть** |
-| Всё локально на Mac | `make docker-check` (build + test + guard + e2e в ubuntu:24.04) | **есть** |
+| Всё локально на Mac | `make docker-check` (в ubuntu:24.04: `check` + `e2e` + `stand_acl` + `demo-check` + `bench`; `stand_acl` идёт внутри цели `e2e` без `SCENARIO`) | **есть** |
 
 Код выхода: `0` — все сценарии прошли, `1` — хотя бы один упал. Сообщение об ошибке называет сценарий и
 событие (`events[N] (action): ...`), как это уже делает `cli.py run`.
@@ -122,6 +122,7 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 |---|---|---|---|---|---|---|---|
 | E2E-01 | телеметрия дошла | брокер с TLS+ACL, edge запущен | `uart.send` пакета из `telemetry-v1.json` | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex`, топик соответствует схеме | host, qemu | #22, #25 | **есть** (host и qemu) |
 | E2E-02 | битый кадр отброшен | то же | `uart.send` кадра с `version = 2`, затем валидного | edge печатает `dropped frame: unsupported LMash version 2`; на брокер пришёл только валидный кадр | host, qemu | #22 | **есть** (host и qemu) |
+| E2E-03 | команда дошла с QoS 1 | то же | `uart.send` кадра COMMAND (`commandType = RETURN`) из `tests/e2e/E2E-03-command-qos.json` | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex` в топике команды с QoS 1 (сверка в `ci/stand.py`) | host, qemu | — | **есть** (host и qemu) |
 | BROKER-01 | ACL брокера | брокер стенда | чужой пользователь читает и пишет на `mes/smoke/#` | чужой не получает сообщений, посторонний publish не доставлен | `make stand` | #22 | есть (`emulator/stand/smoke.sh`) |
 | STAND-01 | приложение приняло пакет | стенд из E2E-01/02 + Android-эмулятор с приложением | та же отправка; `ci/stand.py --android` | в logcat приложения есть подключение, подписка и `Телеметрия сохранена от бойца [userId], seq=N` для каждого валидного TELEMETRY-кадра и только для них | `stand.yml` | #26 | **есть** (проверка внутри каждого сценария) |
 
@@ -142,7 +143,7 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | Уровень | Где | Когда |
 |---|---|---|
 | L0 | Mac нативно | перед коммитом: `python3 -m unittest discover -s emulator/tests -p 'test_cli.py'`, `ci/guard.py` |
-| L1 | Docker `ubuntu:24.04` | перед коммитом: `make docker-check` (check + `EDGE=host` e2e) |
+| L1 | Docker `ubuntu:24.04` | перед коммитом: `make docker-check` (`check` + `e2e` + `stand_acl` + `demo-check` + `bench`) |
 | L2 | `ci.yml` | каждый push |
 | L3 | `full.yml` | тег `full-N`: устройства ядра и MQTT-стенд |
 | L4 | `image.yml` | образ Yocto в QEMU и все сценарии с `EDGE=qemu`; публикует образ артефактом `yocto-image` |
@@ -153,6 +154,8 @@ L0–L1 дают быструю обратную связь, но финальн
 на KVM и видны расхождения amd64 и разницы Docker Desktop и Linux (таблица в `AGENTS.md`).
 
 ### Учебный термометр и debug-экран Android
+
+`make bench` (Makefile:56-61, зависимости в `ci/requirements-bench.txt`; запускается на Linux и внутри `make docker-check`) прогоняет `ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py` и `ci/stand_temperature.py` (с `--edge` и без). `make bench` не запускает: векторы AEAD (на стороне edge их проверяет ctest `edge_bench_envelope` из `make check`, Android-тест `BenchEnvelopeTest` — вручную), ACL по иерархии (`ci/stand_acl.py` внутри `make e2e`; экспорт прав из приложения — вручную), зашифрованные отсчёты и Android-часть — вручную, как описано ниже.
 
 В отдельном процессе термометр публикует синтетический отсчёт 21,5 °C в
 `bench/temperature/sample`. При запущенном TLS-брокере стенда с актуальным ACL
@@ -178,6 +181,7 @@ OpenSSL и свободный порт брокера стенда. Он сам 
 `edge --bench-temperature <edge.conf> <файл-состояния>` и измеряет интервалы
 публикации до и после изменения периода. В QEMU файл fw_cfg
 `opt/mes/bench-temperature` выбирает этот режим для сервиса `edge`.
+Ветка в образе существует, автоматической проверки нет.
 После остановки и запуска брокера он проверяет восстановление публикации
 отсчётов и ответов. После перезапуска термометра он проверяет сохранённый
 период, номер версии и состояние `RETURN`. Моделируется отказ брокера.

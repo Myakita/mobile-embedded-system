@@ -7,8 +7,9 @@
 # shellcheck shell=bash
 
 STAND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# STAND_ENV points at another env file; only ci/test_stand_provision.py sets it, to check the generators on a sample.
 # shellcheck source=emulator/stand/stand.env
-. "$STAND_DIR/stand.env"
+. "${STAND_ENV:-$STAND_DIR/stand.env}"
 
 # stand_certs <dir>: <dir>/certs/{ca.crt,ca.key,server.crt,server.key}. The SAN lists every name a
 # client uses to reach the broker: the compose service, localhost, and 10.0.2.2, which is how a
@@ -158,5 +159,44 @@ host=$2
 port=$BROKER_PORT
 user=$APP_USER
 password=$APP_PASS
+EOF
+}
+
+# stand_provision_conf <file> <host>: provision.properties for the app's debug-only StandProvisioner, pushed next
+# to broker.properties. The app enrols itself from it through the same EnrollmentManager as the code screen.
+# What it says, all from stand.env:
+#   networkId / root   first segment of TOPIC_ROOT ("mesh-a"), what the app calls the network; hierarchyPath is the rest
+#   role=commander     the phone that reads the whole branch's telemetry; override with STAND_APP_ROLE
+#   serial             EDGE_DESTINATION in decimal: the recipient of the stand's telemetry frames is the commander's device
+#   userId             STAND_APP_USER_ID, default 1000: not the 1001 that tests/e2e frames carry, that is the soldier
+#   keyId/algorithm/keyHex   a fresh AES-256 key per run (override: STAND_NETWORK_KEY_HEX); the stand's frames are
+#                      plain 54-byte ones, so nothing decrypts with it yet, but enrolment needs a key
+#   binding=lenient    the app database is wiped per scenario and holds no device -> user binding for EDGE_SERIAL
+#                      (user 1001), and the stand has no way to seed one, so strict binding would drop every
+#                      frame. Drop this line once the stand registers the device.
+stand_provision_conf() {
+  [[ "$TOPIC_ROOT" =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ && "$EDGE_DESTINATION" =~ ^[0-9A-F]{16}$ ]] || return 1
+  local network="${TOPIC_ROOT%%/*}" hierarchy="" serial user role key
+  if [[ "$TOPIC_ROOT" == */* ]]; then
+    hierarchy="${TOPIC_ROOT#*/}"
+  fi
+  serial="$(python3 -c 'import sys; print(int(sys.argv[1], 16))' "$EDGE_DESTINATION")"
+  user="${STAND_APP_USER_ID:-1000}"
+  role="${STAND_APP_ROLE:-commander}"
+  key="${STAND_NETWORK_KEY_HEX:-$(python3 -c 'import secrets; print(secrets.token_hex(32))')}"
+  [[ "$user" =~ ^[1-9][0-9]*$ && "$role" =~ ^(commander|fighter)$ && "$key" =~ ^[0-9a-fA-F]{64}$ ]] || return 1
+  cat >"$1" <<EOF
+role=$role
+networkId=$network
+userId=$user
+serial=$serial
+root=$network
+hierarchyPath=$hierarchy
+keyId=1
+algorithm=AES_256_GCM
+keyHex=$key
+brokerHost=$2
+brokerPort=$BROKER_PORT
+binding=lenient
 EOF
 }

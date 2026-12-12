@@ -37,6 +37,7 @@ import framing  # noqa: E402
 
 PACKAGE = "com.example.mobile_embedded_system"
 LOG_TAG = "MqttTransport"
+PROVISION_FILE = "provision.properties"
 SUBSCRIBER_ID = "stand-sub"
 FRAME_SIZE = 54
 DESTINATION_AT, SERIAL_AT, SEQUENCE_AT, USER_AT = 29, 13, 5, 21
@@ -159,6 +160,8 @@ class Android:
         self.adb("shell", "mkdir", "-p", self.files)
         self.adb("push", str(broker.app_dir / "broker.properties"), f"{self.files}/broker.properties")
         self.adb("push", str(broker.app_dir / "ca.crt"), f"{self.files}/ca.crt")
+        # Read by the debug build's StandProvisioner (enrolment); a build without it ignores the file.
+        self.adb("push", str(broker.app_dir / PROVISION_FILE), f"{self.files}/{PROVISION_FILE}")
         self.adb("logcat", "-c")
         self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         subscription = f"{broker.env['TOPIC_ROOT']}/#"
@@ -219,10 +222,11 @@ class Broker:
         wait_for(lambda: pattern.search((self.dir / "broker.log").read_text()) is not None, 15, "the subscription")
 
     def write_app_config(self) -> None:
-        """broker.properties and ca.crt for the app; the emulator reaches the host as 10.0.2.2."""
+        """broker.properties, provision.properties and ca.crt for the app; the emulator reaches the host as 10.0.2.2."""
         self.app_dir = self.dir / "app"
         self.app_dir.mkdir()
         bash(f'stand_app_conf "{self.app_dir / "broker.properties"}" 10.0.2.2')
+        bash(f'stand_provision_conf "{self.app_dir / PROVISION_FILE}" 10.0.2.2')
         shutil.copy(self.generated / "certs" / "ca.crt", self.app_dir / "ca.crt")
 
     def write_edge_config(self) -> None:

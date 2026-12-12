@@ -3,7 +3,7 @@
 
 Catches the shape problems that turn a codebase into neuroslop -- duplicated
 blocks, orphan files nothing builds or includes, monster files/functions,
-missing tests, undeclared dependencies, dangling submodule pointers -- without
+missing tests, undeclared dependencies, dangling submodule pointers, CRLF -- without
 maintaining per-directory line budgets or an allow-list of directories. Those
 need constant re-tuning on a project that's supposed to grow; the checks below
 either hold always or don't apply. See docs/CI.md for the rationale.
@@ -231,6 +231,54 @@ def check_submodule_pointers(failures: list[str]) -> None:
             )
 
 
+# Files that are meant to be CRLF (see .gitattributes). Everything else must be LF.
+CRLF_SUFFIXES = (".bat", ".cmd")
+
+
+def parse_eol_listing(listing: str) -> list[tuple[str, str, str]]:
+    """Parse `git ls-files --eol -z` into (index_eol, worktree_eol, path).
+
+    Each record is "i/<eol> w/<eol> attr/<attrs>\t<path>", records are NUL-separated (-z keeps
+    non-ASCII paths unquoted). A submodule gitlink has empty eol fields ("i/ w/ attr/..."), and
+    a binary file has "-text": both come back as "" / "-text" and are never flagged.
+    """
+    records = []
+    for record in listing.split("\0"):
+        if "\t" not in record:
+            continue
+        meta, path = record.split("\t", 1)
+        fields = meta.split()
+        if len(fields) < 2 or not fields[0].startswith("i/") or not fields[1].startswith("w/"):
+            continue
+        records.append((fields[0][2:], fields[1][2:], path))
+    return records
+
+
+def find_bad_line_endings(records: list[tuple[str, str, str]]) -> list[str]:
+    bad = []
+    for index_eol, worktree_eol, path in records:
+        if path.lower().endswith(CRLF_SUFFIXES):
+            continue
+        if index_eol in ("crlf", "mixed"):
+            bad.append(f"{path}: {index_eol} line endings in the index -- convert to LF "
+                       f"(git add --renormalize, see .gitattributes)")
+        elif worktree_eol in ("crlf", "mixed"):
+            bad.append(f"{path}: {worktree_eol} line endings in the working tree -- stale checkout, "
+                       f"re-checkout it (README, \"Windows\")")
+    return bad
+
+
+def check_line_endings(failures: list[str]) -> None:
+    # CRLF in a shell script or a Makefile breaks it inside a Linux container ("bad interpreter",
+    # "missing separator") and only there, so a Windows checkout looks fine until Docker runs it.
+    # `git ls-files --eol` is the ground truth; submodule contents are their own repos' business
+    # (each has its own .gitattributes), the gitlink itself carries no eol info and is skipped.
+    result = run(["git", "ls-files", "--eol", "-z"], cwd=REPO_ROOT)
+    if result.returncode != 0:
+        return  # not a git checkout (e.g. an exported tarball): nothing to verify
+    failures.extend(find_bad_line_endings(parse_eol_listing(result.stdout)))
+
+
 def report_diff_stats() -> None:
     """Report-only: never fails. Shows how big the change is, per top-level directory."""
     base_ref = os.environ.get("GUARD_BASE_REF", "origin/main")
@@ -272,6 +320,7 @@ CHECKS = [
     ("paired-tests", check_paired_tests),
     ("dependency-allowlist", check_dependency_allowlist),
     ("submodule-pointers", check_submodule_pointers),
+    ("line-endings", check_line_endings),
 ]
 
 

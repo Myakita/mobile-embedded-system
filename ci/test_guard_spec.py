@@ -502,6 +502,83 @@ class DiffStats(unittest.TestCase):
         self.assertIn("| a | +1 | -1 |", content)
 
 
+class LineEndingsCheck(TreeCase):
+    @staticmethod
+    def listing(*records):
+        """git ls-files --eol -z: '<meta>\\t<path>\\0' per file."""
+        return "".join(f"{meta}\t{path}\0" for meta, path in records)
+
+    def test_parse_listing_skips_gitlinks_and_keeps_binary_marker(self):
+        """UT-CI-197 вывод --eol -z: файл i/lf, бинарник i/-text, gitlink 'i/ w/' | 3 записи разобраны, у gitlink eol пустые | граничный"""
+        text = self.listing(("i/lf    w/lf    attr/text eol=lf ", "ci/a.sh"),
+                            ("i/-text w/-text attr/binary       ", "docs/\u043e\u0442\u0447\u0451\u0442.docx"),
+                            ("i/      w/      attr/                 ", "mobile_app"))
+        self.assertEqual(guard.parse_eol_listing(text),
+                         [("lf", "lf", "ci/a.sh"), ("-text", "-text", "docs/\u043e\u0442\u0447\u0451\u0442.docx"),
+                          ("", "", "mobile_app")])
+
+    def test_parse_listing_ignores_garbage(self):
+        """UT-CI-198 пустая строка и запись без табуляции | [] | граничный"""
+        self.assertEqual(guard.parse_eol_listing(""), [])
+        self.assertEqual(guard.parse_eol_listing("no tab here\0"), [])
+
+    def test_lf_binary_and_gitlink_pass(self):
+        """UT-CI-199 записи lf/lf, -text/-text и gitlink ('' / '') | ошибок нет | успешный"""
+        records = [("lf", "lf", "Makefile"), ("-text", "-text", "a.png"), ("", "", "protocol")]
+        self.assertEqual(guard.find_bad_line_endings(records), [])
+
+    def test_crlf_in_index_fails_with_path(self):
+        """UT-CI-200 ci/run.sh в индексе crlf | 1 ошибка с 'ci/run.sh' и 'crlf line endings in the index' | отрицательный"""
+        bad = guard.find_bad_line_endings([("crlf", "crlf", "ci/run.sh")])
+        self.assertEqual(len(bad), 1)
+        self.assertIn("ci/run.sh", bad[0])
+        self.assertIn("crlf line endings in the index", bad[0])
+
+    def test_mixed_in_index_fails(self):
+        """UT-CI-201 yocto/x.bb в индексе mixed | 1 ошибка 'mixed line endings in the index' | отрицательный"""
+        bad = guard.find_bad_line_endings([("mixed", "mixed", "yocto/x.bb")])
+        self.assertEqual(len(bad), 1)
+        self.assertIn("mixed line endings in the index", bad[0])
+
+    def test_bat_files_may_be_crlf(self):
+        """UT-CI-202 gradlew.bat и Run.CMD crlf в индексе и в рабочем дереве | ошибок нет (регистр суффикса не важен) | граничный"""
+        records = [("crlf", "crlf", "app/gradlew.bat"), ("lf", "crlf", "tools/Run.CMD")]
+        self.assertEqual(guard.find_bad_line_endings(records), [])
+
+    def test_stale_windows_checkout_is_reported_separately(self):
+        """UT-CI-203 индекс lf, рабочее дерево crlf у Makefile | 1 ошибка 'crlf line endings in the working tree' с подсказкой re-checkout | отрицательный"""
+        bad = guard.find_bad_line_endings([("lf", "crlf", "Makefile")])
+        self.assertEqual(len(bad), 1)
+        self.assertIn("crlf line endings in the working tree", bad[0])
+        self.assertIn("re-checkout", bad[0])
+
+    def test_not_a_git_checkout_is_skipped(self):
+        """UT-CI-204 git ls-files завершается с кодом 128 | failures=[] (нечего проверять) | граничный"""
+        done = subprocess.CompletedProcess([], 128, "", "fatal: not a git repository")
+        with mock.patch.object(guard, "run", return_value=done):
+            self.assertEqual(self.run_check(guard.check_line_endings), [])
+
+    def test_real_git_repo_crlf_script_is_caught_lf_passes(self):
+        """UT-CI-205 настоящий git-репозиторий: ok.sh (LF) и bad.sh (CRLF) закоммичены без .gitattributes, win.bat (CRLF) | 1 ошибка про bad.sh, ok.sh и win.bat не упомянуты | успешный"""
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=self.root, capture_output=True, text=True, check=True)
+
+        try:
+            git("init", "-q")
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git is not available")
+        git("config", "core.autocrlf", "false")
+        (self.root / "ok.sh").write_bytes(b"echo ok\n")
+        (self.root / "bad.sh").write_bytes(b"echo bad\r\n")
+        (self.root / "win.bat").write_bytes(b"echo win\r\n")
+        git("add", "ok.sh", "bad.sh", "win.bat")
+        failures = self.run_check(guard.check_line_endings)
+        self.assertEqual(len(failures), 1, failures)
+        self.assertIn("bad.sh", failures[0])
+        self.assertNotIn("ok.sh", failures[0])
+        self.assertNotIn("win.bat", failures[0])
+
+
 class MainEntryPoint(unittest.TestCase):
     def run_main(self, checks):
         out = io.StringIO()
@@ -534,10 +611,10 @@ class MainEntryPoint(unittest.TestCase):
         self.assertIn("guard: second: ok", out)
 
     def test_registered_checks(self):
-        """UT-CI-155 guard.CHECKS | имена по порядку: format, duplicates, complexity, file-length, orphan-files, paired-tests, dependency-allowlist, submodule-pointers | успешный"""
+        """UT-CI-155 guard.CHECKS | имена по порядку: format, duplicates, complexity, file-length, orphan-files, paired-tests, dependency-allowlist, submodule-pointers, line-endings | успешный"""
         self.assertEqual([name for name, _ in guard.CHECKS],
                          ["format", "duplicates", "complexity", "file-length", "orphan-files",
-                          "paired-tests", "dependency-allowlist", "submodule-pointers"])
+                          "paired-tests", "dependency-allowlist", "submodule-pointers", "line-endings"])
 
 
 if __name__ == "__main__":

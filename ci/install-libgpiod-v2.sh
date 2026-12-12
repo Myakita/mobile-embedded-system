@@ -27,7 +27,12 @@ trap 'rm -rf "${workdir}"' EXIT
 
 git clone --depth 1 --branch "${LIBGPIOD_REF}" https://github.com/brgl/libgpiod.git "${workdir}/libgpiod"
 cd "${workdir}/libgpiod"
-meson setup build --prefix=/usr/local -Dbindings-cxx=enabled -Dtools=disabled -Dtests=disabled
+# --libdir=lib is deliberate. Without it Meson derives the library directory from dpkg-dev
+# (multiarch, e.g. lib/aarch64-linux-gnu); when dpkg-dev is absent and /usr/lib64 exists
+# (a bare container) it picks /usr/local/lib64, which is on neither pkg-config's search
+# path nor ld.so's, so the build passes and the next `cmake` / the binary cannot find it.
+# /usr/local/lib is on both.
+meson setup build --prefix=/usr/local --libdir=lib -Dbindings-cxx=enabled -Dtools=disabled -Dtests=disabled
 ninja -C build
 sudo ninja -C build install
 sudo ldconfig

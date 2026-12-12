@@ -1,0 +1,27 @@
+# One line ending for everything: LF in the index and in the working tree, on every OS.
+# A Windows checkout with core.autocrlf=true otherwise turns ci/*.sh, Makefile and the
+# Yocto recipes into CRLF, and they fail inside Linux containers ("bad interpreter",
+# "missing separator"). Existing clones must be re-checked out once (README, "Windows").
+* text=auto eol=lf
+
+*.sh      text eol=lf
+*.env     text eol=lf
+*.py      text eol=lf
+*.bb      text eol=lf
+*.bbappend text eol=lf
+*.cfg     text eol=lf
+*.init    text eol=lf
+*.conf    text eol=lf
+*.yml     text eol=lf
+*.yaml    text eol=lf
+Makefile  text eol=lf
+Dockerfile text eol=lf
+*.Dockerfile text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+
+*.docx    binary
+*.png     binary
+*.jar     binary

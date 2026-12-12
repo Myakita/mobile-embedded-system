@@ -14,13 +14,21 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "emulator"))
 
 from lmash_v1 import (
+    ACK_ACCEPTED,
+    ACK_RECEIVED,
+    ACK_REJECTED,
+    COMMAND_PAYLOAD,
     COMMAND_TYPES,
+    FLAG_ACK,
     HEADER,
     MESSAGE_TYPES,
     TELEMETRY,
     ProtocolError,
+    ack_fields,
     encode,
     from_json,
+    read_ack,
+    wipe_token_fields,
 )
 
 VECTORS = ROOT / "protocol" / "vectors"
@@ -98,7 +106,7 @@ class WireFormat(unittest.TestCase):
 
     def test_enum_codes(self):
         self.assertEqual(MESSAGE_TYPES, {"TELEMETRY": 0, "COMMAND": 1})
-        self.assertEqual(COMMAND_TYPES, {"NONE": 0, "CHECK_IN": 1, "HOLD": 2, "RETURN": 3})
+        self.assertEqual(COMMAND_TYPES, {"NONE": 0, "CHECK_IN": 1, "HOLD": 2, "RETURN": 3, "WIPE": 4})
 
     def test_command_types_encoded(self):
         for name, code in COMMAND_TYPES.items():
@@ -189,9 +197,37 @@ class FieldBoundaries(unittest.TestCase):
 
     def test_command_rejects_nonzero_telemetry_bytes(self):
         for name, _ in TELEMETRY:
+            if name in COMMAND_PAYLOAD:
+                continue
             with self.subTest(field=name):
                 with self.assertRaisesRegex(ProtocolError, f"{name}: COMMAND telemetry bytes must be zero"):
                     encode(command(**{name: 1}))
+
+    def test_command_carries_a_target_or_token_in_latitude_and_longitude(self):
+        self.assertEqual(COMMAND_PAYLOAD, ("latitudeE7", "longitudeE7"))
+        wire = encode(command(commandType="HOLD", latitudeE7=557539123, longitudeE7=-376208110))
+        decoded = decode(wire)
+        self.assertEqual((decoded["latitudeE7"], decoded["longitudeE7"]), (557539123, -376208110))
+        self.assertEqual(wire[37:43], bytes(6))
+        self.assertEqual(wire[51:], bytes(3))
+
+    def test_command_target_stays_inside_32_bits(self):
+        for name in COMMAND_PAYLOAD:
+            with self.subTest(field=name):
+                with self.assertRaisesRegex(ProtocolError, f"{name}: outside 32-bit range"):
+                    encode(command(**{name: 1 << 31}))
+                with self.assertRaisesRegex(ProtocolError, f"{name}: expected an integer"):
+                    encode(command(**{name: 1.5}))
+
+    def test_wipe_is_a_command_with_a_token(self):
+        token = 0x9904C5915E89A42F  # wipe-token-v1.json: tokenHex bytes read as uint64 LE
+        wire = encode(command(commandType="WIPE", **wipe_token_fields(token)))
+        self.assertEqual((wire[1], wire[2]), (1, 4))
+        self.assertEqual(int.from_bytes(wire[43:51], "little"), token)
+
+    def test_wipe_is_not_a_telemetry_type(self):
+        with self.assertRaisesRegex(ProtocolError, "TELEMETRY requires commandType NONE"):
+            encode(telemetry(commandType="WIPE"))
 
 
 class HeaderValidation(unittest.TestCase):
@@ -285,6 +321,79 @@ class StructureValidation(unittest.TestCase):
     def test_empty_object_rejected(self):
         with self.assertRaises(ProtocolError):
             encode({})
+
+
+class WipeToken(unittest.TestCase):
+    def test_vector_token_splits_into_low_and_high_halves(self):
+        vector = json.loads((VECTORS / "wipe" / "wipe-token-v1.json").read_text(encoding="utf-8"))
+        wipe = json.loads((VECTORS / "command-wipe-v1.json").read_text(encoding="utf-8"))
+        halves = wipe_token_fields(vector["token"])
+        self.assertEqual(halves["latitudeE7"], wipe["fields"]["latitudeE7"])
+        self.assertEqual(halves["longitudeE7"], wipe["fields"]["longitudeE7"])
+        self.assertEqual(vector["token"].to_bytes(8, "little").hex(), vector["tokenHex"])
+        self.assertEqual(encode({**wipe["fields"], **halves}).hex(), wipe["wireHex"])
+
+    def test_boundaries(self):
+        self.assertEqual(wipe_token_fields(0), {"latitudeE7": 0, "longitudeE7": 0})
+        self.assertEqual(wipe_token_fields((1 << 64) - 1), {"latitudeE7": -1, "longitudeE7": -1})
+        self.assertEqual(wipe_token_fields(1 << 31), {"latitudeE7": -(1 << 31), "longitudeE7": 0})
+        for bad in (-1, 1 << 64, 1.0, "1", None, True):
+            with self.subTest(token=repr(bad)):
+                with self.assertRaisesRegex(ProtocolError, "wipeToken"):
+                    wipe_token_fields(bad)
+
+
+class Ack(unittest.TestCase):
+    """ACK: a TELEMETRY with flag 0x40, ackedSequence in bytes 43..46 and ackResult in 47..50 (unsigned)."""
+
+    def vectors(self):
+        names = {"ack-v1": ACK_ACCEPTED, "ack-received-v1": ACK_RECEIVED, "ack-rejected-v1": ACK_REJECTED}
+        return [(json.loads((VECTORS / f"{name}.json").read_text(encoding="utf-8")), result)
+                for name, result in names.items()]
+
+    def test_vectors_encode_and_read_back(self):
+        for doc, result in self.vectors():
+            with self.subTest(vector=doc["name"]):
+                wire = from_json(doc)
+                self.assertEqual(wire.hex(), doc["wireHex"])
+                self.assertEqual((wire[1], wire[2], wire[3]), (0, 0, FLAG_ACK))
+                self.assertEqual(read_ack(wire), {"ackedSequence": 102, "ackResult": result})
+
+    def test_builder_reproduces_the_vectors(self):
+        for doc, result in self.vectors():
+            fields = doc["fields"]
+            with self.subTest(vector=doc["name"]):
+                built = ack_fields(sequence=fields["sequence"], timestamp=fields["timestamp"],
+                                   device_serial=fields["deviceSerial"], user_id=fields["userId"],
+                                   destination_id=fields["destinationId"], acked_sequence=102, result=result)
+                self.assertEqual(built, fields)
+                self.assertEqual(encode(built).hex(), doc["wireHex"])
+
+    def test_sequence_above_2_31_is_read_unsigned(self):
+        fields = ack_fields(sequence=1, timestamp=1, device_serial=1, user_id=1, destination_id=1,
+                            acked_sequence=0xFFFFFFFF, result=ACK_REJECTED)
+        self.assertEqual(fields["latitudeE7"], -1)
+        self.assertEqual(read_ack(encode(fields)), {"ackedSequence": 0xFFFFFFFF, "ackResult": ACK_REJECTED})
+
+    def test_builder_refuses_values_outside_32_bits(self):
+        for kwargs in ({"acked_sequence": -1}, {"acked_sequence": 1 << 32}, {"result": -1}, {"result": 1.0}):
+            with self.subTest(kwargs=kwargs):
+                args = {"sequence": 1, "timestamp": 1, "device_serial": 1, "user_id": 1, "destination_id": 1,
+                        "acked_sequence": 1, "result": 0, **kwargs}
+                with self.assertRaisesRegex(ProtocolError, "outside unsigned 32-bit range"):
+                    ack_fields(**args)
+
+    def test_read_ack_ignores_other_frames(self):
+        self.assertIsNone(read_ack(encode(telemetry())))
+        self.assertIsNone(read_ack(encode(command())))
+        self.assertIsNone(read_ack(bytes(53)))
+        self.assertIsNone(read_ack(encode(telemetry(flags=0x80))))
+        self.assertEqual(read_ack(encode(telemetry(flags=0xC0)))["ackedSequence"], 557539123)
+
+    def test_ack_flag_is_the_only_difference_from_plain_telemetry(self):
+        plain = encode(telemetry(flags=0))
+        flagged = encode(telemetry(flags=FLAG_ACK))
+        self.assertEqual([i for i in range(54) if plain[i] != flagged[i]], [3])
 
 
 class VectorFiles(unittest.TestCase):

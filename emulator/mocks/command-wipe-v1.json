@@ -1,0 +1,19 @@
+{
+  "name": "command-wipe-v1",
+  "payloadSize": 54,
+  "wireHex": "010104000468000000c6abe066e903000000000000e9030000000000000412837a000000000000000000002fa4895e91c50499000000",
+  "fields": {
+    "version": 1,
+    "messageType": "COMMAND",
+    "commandType": "WIPE",
+    "flags": 0,
+    "ttl": 4,
+    "sequence": 104,
+    "timestamp": 1726000070,
+    "deviceSerial": 1001,
+    "userId": 1001,
+    "destinationId": 2055410180,
+    "latitudeE7": 1586078767,
+    "longitudeE7": -1727740527
+  }
+}

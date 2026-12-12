@@ -12,6 +12,7 @@ import json
 import os
 import pty
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -22,7 +23,7 @@ import tty
 from contextlib import ExitStack
 from pathlib import Path
 
-from framing import uart_frame
+from framing import uart_frame, uart_take
 from lmash_v1 import ProtocolError, from_json
 
 GPIO_CONFIG = Path("/sys/kernel/config/gpio-sim")
@@ -86,6 +87,16 @@ def uart_wire(event: dict) -> bytes:
     return uart_frame(data)
 
 
+def expected_frame(event: dict) -> bytes:
+    """The 54 bytes a uart.expect event waits for: its hex or message (a K-1 frame carries nothing else here)."""
+    if "hex" not in event and "message" not in event:
+        raise CliError("event: uart.expect needs hex or message")
+    data = payload(event)
+    if len(data) != 54:
+        raise CliError(f"event: uart.expect compares one 54-byte LMash frame, got {len(data)} bytes")
+    return data
+
+
 def validate(config: object) -> dict:
     config = fields(config, {"devices", "process", "events"}, "scenario")
     devices = fields(config.get("devices", {}), {"can", "uart", "i2c", "gpio"}, "devices")
@@ -133,6 +144,7 @@ def validate(config: object) -> dict:
         raise CliError("events: expected an array")
     allowed = {"can.send": {"id", "hex", "extended"},
                "uart.send": {"port", "hex", "text", "message", "raw"},
+               "uart.expect": {"port", "hex", "message", "timeout_ms"},
                "i2c.set": {"register", "value"},
                "i2c.expect": {"register", "value"},
                "gpio.set": {"line", "value"},
@@ -161,6 +173,10 @@ def validate(config: object) -> dict:
         elif kind == "uart":
             if event.get("port") not in devices["uart"]:
                 raise CliError(f"events[{index}].port: unknown UART port")
+            if action == "uart.expect":
+                expected_frame(event)
+                number(event.get("timeout_ms", 5000), "event.timeout_ms", 3600000)
+                continue
             if not isinstance(event.get("raw", False), bool):
                 raise CliError("event.raw: expected a boolean")
             uart_wire(event)
@@ -311,12 +327,44 @@ def wait_for_output(log: Path, expected: str, timeout_ms: int, process: subproce
     raise CliError(f"process output did not contain {expected!r} within {timeout_ms} ms")
 
 
+def uart_expect(event: dict, runtime: dict) -> None:
+    """Wait for the next K-1 frame the process writes to the port and compare its payload with the event's.
+
+    Bytes that belong to a frame still arriving stay in runtime["uart_rx"] for the next event, so two
+    expects in a row see two frames, in the order the process wrote them.
+    """
+    port, expected = event["port"], expected_frame(event)
+    timeout_ms = number(event.get("timeout_ms", 5000), "event.timeout_ms", 3600000)
+    received = runtime.setdefault("uart_rx", {})
+    stream = received.get(port, b"")
+    deadline = time.monotonic() + timeout_ms / 1000
+    frame, stream = uart_take(stream)
+    while frame is None:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            received[port] = stream
+            raise CliError(f"UART {port}: no K-1 frame within {timeout_ms} ms (expected {expected.hex()})")
+        if select.select([runtime["uart"][port]], [], [], left)[0]:
+            try:
+                chunk = os.read(runtime["uart"][port], 4096)
+            except OSError as error:
+                raise CliError(f"UART {port}: read failed: {error}") from error
+            if not chunk:
+                raise CliError(f"UART {port}: closed before a K-1 frame arrived")
+            frame, stream = uart_take(stream + chunk)
+    received[port] = stream
+    if frame != expected:
+        raise CliError(f"UART {port}: expected {expected.hex()}, got {frame.hex()}")
+
+
 def execute_event(event: dict, runtime: dict) -> None:
     action = event["action"]
     if action == "can.send":
         can_send(runtime["can"], number(event["id"], "event.id", 0x1FFFFFFF), payload(event), event.get("extended", False))
     elif action == "uart.send":
         os.write(runtime["uart"][event["port"]], uart_wire(event))
+    elif action == "uart.expect":
+        uart_expect(event, runtime)
     elif action == "i2c.set":
         i2c_set(*runtime["i2c"], number(event["register"], "event.register", 255), number(event["value"], "event.value", 255))
     elif action == "i2c.expect":

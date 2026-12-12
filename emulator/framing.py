@@ -87,6 +87,27 @@ def uart_deframe(stream: bytes) -> dict:
     }
 
 
+def uart_take(stream: bytes) -> tuple:
+    """The first complete K-1 frame in a byte stream: (payload, bytes after the frame).
+
+    (None, rest) when no frame is complete yet; rest keeps the part that may still become one, so the
+    next chunk is appended to it. Garbage and bad frames in front are skipped the way uart_deframe does.
+    """
+    i = 0
+    while i < len(stream):
+        start = stream.find(SOF[:1], i)
+        if start < 0:
+            return None, b""
+        i = start
+        verdict = _frame_verdict(stream, i)
+        if verdict == PENDING:
+            return None, stream[i:]
+        if verdict == OK:
+            return stream[i + 3:i + 3 + PAYLOAD_SIZE], stream[i + FRAME_SIZE:]
+        i += RESYNC_STEP
+    return None, b""
+
+
 def direct_frame(body: bytes) -> bytes:
     return struct.pack(">H", len(body)) + body
 

@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "emulator"))
 
-from framing import crc16, direct_deframe, direct_frame, uart_deframe, uart_frame
+from framing import crc16, direct_deframe, direct_frame, uart_deframe, uart_frame, uart_take
 
 VECTORS = ROOT / "protocol" / "vectors"
 
@@ -53,6 +53,48 @@ class UartVectors(unittest.TestCase):
             with self.subTest(vector=vector["name"]):
                 wire = b"".join(uart_frame(bytes.fromhex(p)) for p in vector["payloadsHex"])
                 self.assertEqual(wire.hex(), vector["streamHex"])
+
+
+class UartTake(unittest.TestCase):
+    """uart_take hands out one frame at a time: the same payloads and leftover as uart_deframe."""
+
+    def take_all(self, stream):
+        payloads = []
+        while True:
+            payload, stream = uart_take(stream)
+            if payload is None:
+                return payloads, stream
+            payloads.append(payload)
+
+    def test_vectors_give_the_same_payloads_and_pending_bytes(self):
+        vectors = load("uart", "uart-framing-v1.json")
+        self.assertTrue(vectors, "no uart framing vectors found")
+        for vector in vectors:
+            with self.subTest(vector=vector["name"]):
+                payloads, rest = self.take_all(bytes.fromhex(vector["streamHex"]))
+                self.assertEqual([p.hex() for p in payloads], vector["payloadsHex"])
+                self.assertEqual(len(rest), vector["pendingBytes"])
+
+    def test_frame_split_over_chunks_is_completed_by_the_next_one(self):
+        frame = uart_frame(bytes(range(54)))
+        for cut in (1, 2, 3, 30, 58):
+            with self.subTest(cut=cut):
+                payload, rest = uart_take(frame[:cut])
+                self.assertIsNone(payload)
+                self.assertEqual(rest, frame[:cut])
+                payload, rest = uart_take(rest + frame[cut:])
+                self.assertEqual(payload, bytes(range(54)))
+                self.assertEqual(rest, b"")
+
+    def test_bytes_after_the_frame_are_kept(self):
+        frame = uart_frame(bytes(54))
+        payload, rest = uart_take(frame + b"\x01" + frame[:10])
+        self.assertEqual(payload, bytes(54))
+        self.assertEqual(rest, b"\x01" + frame[:10])
+
+    def test_empty_and_garbage_streams_have_no_frame(self):
+        self.assertEqual(uart_take(b""), (None, b""))
+        self.assertEqual(uart_take(b"\x00\x01\x02"), (None, b""))
 
 
 class DirectVectors(unittest.TestCase):

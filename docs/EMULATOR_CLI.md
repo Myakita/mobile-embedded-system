@@ -21,12 +21,14 @@ gpio-sim нужны модули ядра и обычно права root; дл�
 |---|---|
 | `telemetry-v1.json` | TELEMETRY в формате вектора протокола v1 |
 | `command-return-v1.json` | COMMAND RETURN в формате вектора v1 |
+| `command-wipe-v1.json` | COMMAND WIPE (`commandType` 4), токен в `latitudeE7`/`longitudeE7` |
+| `ack-v1.json`, `ack-received-v1.json`, `ack-rejected-v1.json` | ACK приказа: TELEMETRY с флагом `0x40`, `ackedSequence` в `latitudeE7`, результат 0 / 2 / 1 в `longitudeE7` |
 | `uart-telemetry.json` | сценарий отправки сообщения v1 через UART |
 | `can-frame.json` | классический CAN-кадр с ID `0x123` |
 | `i2c-register.json` | запись и проверка регистра `0x10` |
 | `gpio-input.json` | высокий уровень на линии 0 и его проверка |
 
-Два JSON-вектора повторяют закреплённые значения из
+JSON-векторы повторяют закреплённые значения из
 `protocol/vectors/`; каноническая спецификация лежит в
 `protocol/spec/lmash-v1.md`. Каждый вектор содержит `fields`, `payloadSize` и
 `wireHex`. CLI собирает байты из `fields` по little-endian и отклоняет
@@ -69,6 +71,13 @@ emu> quit
 `emulator/mocks/uart-telemetry.json` и остальных файлах каталога. Поле
 `after_ms` добавляет задержку перед событием. Для UART событие `uart.send`
 принимает ровно одно из `message` (поля v1 или вектор), `hex`, `text`.
+
+Для UART есть и обратное событие `uart.expect`: ждёт, пока процесс (edge) запишет в порт один
+K-1 кадр, и сравнивает его payload с ожидаемым. Поля: `port`, ровно одно из `message` / `hex` (54 байта) и
+`timeout_ms` (0..3600000, по умолчанию 5000). Лишние байты остаются для следующего `uart.expect`, поэтому
+два события подряд видят два кадра в порядке записи. Ошибки: `no K-1 frame within N ms`, `expected X, got Y`,
+`closed before a K-1 frame arrived`. Пример пары «приказ пришёл, отвечаем ACK»:
+`tests/orders/ORDER-01-ack.json` (`uart.expect` приказа, затем `uart.send` ACK).
 
 Примеры:
 

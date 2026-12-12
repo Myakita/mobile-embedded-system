@@ -39,7 +39,8 @@ class CliTests(unittest.TestCase):
 
         protocol_vectors = Path(__file__).resolve().parents[2] / "protocol" / "vectors"
         if protocol_vectors.is_dir():
-            for name in ("telemetry-v1.json", "command-return-v1.json"):
+            for name in ("telemetry-v1.json", "command-return-v1.json", "ack-v1.json", "ack-received-v1.json",
+                         "ack-rejected-v1.json", "command-wipe-v1.json"):
                 with self.subTest(protocol_vector=name):
                     self.assertEqual(
                         json.loads((mocks / name).read_text(encoding="utf-8")),

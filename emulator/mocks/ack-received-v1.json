@@ -1,0 +1,25 @@
+{
+  "name": "ack-received-v1",
+  "payloadSize": 54,
+  "wireHex": "0100004004da010000bcabe0660412837a00000000d007000000000000e9030000000000000000000000006600000002000000000000",
+  "fields": {
+    "version": 1,
+    "messageType": "TELEMETRY",
+    "commandType": "NONE",
+    "flags": 64,
+    "ttl": 4,
+    "sequence": 474,
+    "timestamp": 1726000060,
+    "deviceSerial": 2055410180,
+    "userId": 2000,
+    "destinationId": 1001,
+    "temperatureX100": 0,
+    "pulseBpm": 0,
+    "pressureSys": 0,
+    "pressureDia": 0,
+    "latitudeE7": 102,
+    "longitudeE7": 2,
+    "headingCdeg": 0,
+    "positionQuality": 0
+  }
+}

@@ -31,7 +31,8 @@ HELP = """Commands:
   quit
 
 Scenario events: can.send (id, hex, extended), uart.send (port, message/hex/text, raw),
-i2c.set/expect (register, value), gpio.set/expect (line, value), after_ms.
+uart.expect (port, message/hex, timeout_ms), i2c.set/expect (register, value),
+gpio.set/expect (line, value), after_ms.
 The message property accepts a protocol v1 vector or its fields object.
 """
 

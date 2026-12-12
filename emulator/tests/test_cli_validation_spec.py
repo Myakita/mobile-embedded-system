@@ -6,9 +6,12 @@ import contextlib
 import io
 import json
 import os
+import pty
 import sys
 import tempfile
+import threading
 import time
+import tty
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -451,6 +454,64 @@ class UartEvents(unittest.TestCase):
             self.check(port="sensor", hex="00" * 256)
 
 
+class UartExpectEvents(unittest.TestCase):
+    def check(self, **event):
+        validate(scenario([{"action": "uart.expect", **event}], uart={"sensor": {}}))
+
+    def test_each_payload_kind(self):
+        self.check(port="sensor", hex="00" * 54)
+        self.check(port="sensor", message=TELEMETRY_MSG)
+        self.check(port="sensor", message=TELEMETRY_MSG["fields"], timeout_ms=1500)
+
+    def test_text_and_raw_are_not_expect_keys(self):
+        with self.assertRaisesRegex(CliError, r"events\[0\]: unknown fields: text"):
+            self.check(port="sensor", text="x")
+        with self.assertRaisesRegex(CliError, r"events\[0\]: unknown fields: raw"):
+            self.check(port="sensor", hex="00" * 54, raw=True)
+
+    def test_needs_hex_or_message(self):
+        with self.assertRaisesRegex(CliError, "uart.expect needs hex or message"):
+            self.check(port="sensor")
+
+    def test_exactly_one_source(self):
+        with self.assertRaisesRegex(CliError, "exactly one of hex, text and message"):
+            self.check(port="sensor", hex="00" * 54, message=TELEMETRY_MSG)
+
+    def test_compares_one_54_byte_frame(self):
+        for size in (0, 1, 53, 55):
+            with self.subTest(size=size):
+                with self.assertRaisesRegex(CliError, f"54-byte LMash frame, got {size} bytes"):
+                    self.check(port="sensor", hex="00" * size)
+
+    def test_unknown_port(self):
+        with self.assertRaisesRegex(CliError, r"events\[0\]\.port: unknown UART port"):
+            self.check(port="other", hex="00" * 54)
+
+    def test_needs_the_uart_device(self):
+        with self.assertRaisesRegex(CliError, r"events\[0\]: devices\.uart is missing"):
+            validate({"events": [{"action": "uart.expect", "port": "sensor", "hex": "00" * 54}]})
+
+    def test_timeout_boundaries(self):
+        for ok in (0, 3600000, "0x10"):
+            with self.subTest(value=ok):
+                self.check(port="sensor", hex="00" * 54, timeout_ms=ok)
+        for bad in (-1, 3600001):
+            with self.subTest(value=bad):
+                with self.assertRaisesRegex(CliError, "event.timeout_ms: must be between 0 and 3600000"):
+                    self.check(port="sensor", hex="00" * 54, timeout_ms=bad)
+        with self.assertRaisesRegex(CliError, "event.timeout_ms: expected an integer"):
+            self.check(port="sensor", hex="00" * 54, timeout_ms=1.5)
+
+    def test_send_does_not_take_a_timeout(self):
+        with self.assertRaisesRegex(CliError, r"events\[0\]: unknown fields: timeout_ms"):
+            validate(scenario([{"action": "uart.send", "port": "sensor", "hex": "00", "timeout_ms": 5}],
+                              uart={"sensor": {}}))
+
+    def test_invalid_message_is_wrapped(self):
+        with self.assertRaisesRegex(CliError, "event.message: version: expected 1"):
+            self.check(port="sensor", message={**TELEMETRY_MSG["fields"], "version": 2})
+
+
 class I2cGpioEvents(unittest.TestCase):
     def test_i2c_register_value_boundaries(self):
         for action in ("i2c.set", "i2c.expect"):
@@ -714,6 +775,89 @@ class ExecuteEvent(unittest.TestCase):
 
     def test_unknown_action_is_ignored(self):
         self.assertIsNone(cli.execute_event({"action": "nope"}, {}))
+
+
+class UartExpectExecution(unittest.TestCase):
+    """uart.expect reads K-1 frames from the port's descriptor; a pipe stands in for the PTY master."""
+
+    def setUp(self):
+        self.read_fd, self.write_fd = os.pipe()
+        self.addCleanup(os.close, self.read_fd)
+        self.runtime = {"uart": {"p": self.read_fd}}
+        self.frame_a = bytes.fromhex(TELEMETRY_MSG["wireHex"])
+        self.frame_b = bytes(range(54))
+
+    def feed(self, data):
+        os.write(self.write_fd, data)
+
+    def expect(self, wire, timeout_ms=500):
+        cli.execute_event({"action": "uart.expect", "port": "p", "hex": wire.hex(), "timeout_ms": timeout_ms},
+                          self.runtime)
+
+    def close_writer(self):
+        os.close(self.write_fd)
+        self.write_fd = None
+
+    def tearDown(self):
+        if self.write_fd is not None:
+            os.close(self.write_fd)
+
+    def test_matching_frame_passes(self):
+        self.feed(uart_frame(self.frame_a))
+        self.expect(self.frame_a)
+
+    def test_message_form_passes(self):
+        self.feed(uart_frame(self.frame_a))
+        cli.execute_event({"action": "uart.expect", "port": "p", "message": TELEMETRY_MSG, "timeout_ms": 500},
+                          self.runtime)
+
+    def test_other_frame_fails_with_both_payloads(self):
+        self.feed(uart_frame(self.frame_b))
+        with self.assertRaisesRegex(CliError, f"UART p: expected {self.frame_a.hex()}, got {self.frame_b.hex()}"):
+            self.expect(self.frame_a)
+
+    def test_silence_times_out(self):
+        started = time.monotonic()
+        with self.assertRaisesRegex(CliError, r"UART p: no K-1 frame within 80 ms \(expected "):
+            self.expect(self.frame_a, timeout_ms=80)
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_garbage_and_split_frames_are_handled(self):
+        wire = uart_frame(self.frame_a)
+        self.feed(b"\x00\xa5\x00" + wire[:20])
+        sender = threading.Timer(0.1, self.feed, args=(wire[20:],))
+        sender.start()
+        self.addCleanup(sender.join)
+        self.expect(self.frame_a)
+
+    def test_frames_come_out_in_the_order_written(self):
+        self.feed(uart_frame(self.frame_a) + uart_frame(self.frame_b))
+        self.expect(self.frame_a)
+        self.expect(self.frame_b)
+        with self.assertRaisesRegex(CliError, "no K-1 frame within"):
+            self.expect(self.frame_b, timeout_ms=30)
+
+    def test_partial_frame_waits_for_the_rest_in_the_next_event(self):
+        wire = uart_frame(self.frame_a)
+        self.feed(wire[:30])
+        with self.assertRaisesRegex(CliError, "no K-1 frame within"):
+            self.expect(self.frame_a, timeout_ms=30)
+        self.feed(wire[30:])
+        self.expect(self.frame_a)
+
+    def test_closed_port_is_reported(self):
+        self.close_writer()
+        with self.assertRaisesRegex(CliError, "UART p: closed before a K-1 frame arrived"):
+            self.expect(self.frame_a)
+
+    def test_expect_sees_a_real_pty(self):
+        master, slave = pty.openpty()
+        tty.setraw(slave)
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        os.write(slave, uart_frame(self.frame_a))
+        cli.execute_event({"action": "uart.expect", "port": "p", "hex": self.frame_a.hex(), "timeout_ms": 500},
+                          {"uart": {"p": master}})
 
 
 class WaitForOutput(unittest.TestCase):

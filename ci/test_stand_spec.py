@@ -77,6 +77,15 @@ class ExpectedLines(unittest.TestCase):
         data = frame(mtype=1)
         self.assertEqual(stand.expected_lines({"events": [send(data)]}, ROOT), [line_for(data, kind="command")])
 
+    def test_ack_telemetry_is_qos_1(self):
+        """UT-CI-ACK кадр messageType=0 с флагом ACK 0x40 в байте 3 | в строке QoS 1, как у lmash_qos в edge; без флага остаётся 0 | успешный"""
+        data = bytearray(frame())
+        data[3] |= 0x40
+        line = stand.expected_lines({"events": [send(bytes(data))]}, ROOT)[0]
+        self.assertEqual(line.split(" ")[1], "1")
+        data[3] &= 0xBF
+        self.assertEqual(stand.expected_lines({"events": [send(bytes(data))]}, ROOT)[0].split(" ")[1], "0")
+
     def test_frame_length_53_is_not_expected(self):
         """UT-CI-04 кадр длиной 53 байта (version=1, type=0) | [] (кадр не должен дойти до брокера) | граничный"""
         self.assertEqual(stand.expected_lines({"events": [send(frame(size=53))]}, ROOT), [])

@@ -1,0 +1,74 @@
+{
+  "devices": {
+    "uart": {
+      "sensor": {}
+    }
+  },
+  "process": [
+    "bash",
+    "ci/stand-edge.sh"
+  ],
+  "events": [
+    {
+      "action": "stdout.expect",
+      "text": "edge: reading frames from",
+      "timeout_ms": 180000
+    },
+    {
+      "action": "uart.expect",
+      "port": "sensor",
+      "message": {
+        "name": "order-return-v1",
+        "payloadSize": 54,
+        "wireHex": "01010300042d010000e4abe0660412837a000000000412837a000000002102aa19000000000000000000000000000000000000000000",
+        "fields": {
+          "version": 1,
+          "messageType": "COMMAND",
+          "commandType": "RETURN",
+          "flags": 0,
+          "ttl": 4,
+          "sequence": 301,
+          "timestamp": 1726000100,
+          "deviceSerial": 2055410180,
+          "userId": 2055410180,
+          "destinationId": 430572065
+        }
+      },
+      "timeout_ms": 20000
+    },
+    {
+      "action": "uart.send",
+      "port": "sensor",
+      "message": {
+        "name": "ack-order-v1",
+        "payloadSize": 54,
+        "wireHex": "010000400409030000e5abe0662102aa1900000000d0070000000000000412837a000000000000000000002d01000000000000000000",
+        "fields": {
+          "version": 1,
+          "messageType": "TELEMETRY",
+          "commandType": "NONE",
+          "flags": 64,
+          "ttl": 4,
+          "sequence": 777,
+          "timestamp": 1726000101,
+          "deviceSerial": 430572065,
+          "userId": 2000,
+          "destinationId": 2055410180,
+          "temperatureX100": 0,
+          "pulseBpm": 0,
+          "pressureSys": 0,
+          "pressureDia": 0,
+          "latitudeE7": 301,
+          "longitudeE7": 0,
+          "headingCdeg": 0,
+          "positionQuality": 0
+        }
+      }
+    },
+    {
+      "action": "stdout.expect",
+      "text": "edge: published 54 bytes",
+      "timeout_ms": 10000
+    }
+  ]
+}

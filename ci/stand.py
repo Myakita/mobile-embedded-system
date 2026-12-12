@@ -41,6 +41,7 @@ PROVISION_FILE = "provision.properties"
 SUBSCRIBER_ID = "stand-sub"
 FRAME_SIZE = 54
 DESTINATION_AT, SERIAL_AT, SEQUENCE_AT, USER_AT = 29, 13, 5, 21
+FLAGS_AT, ACK_FLAG = 3, 0x40
 MESSAGE_TYPES = {0: "telemetry", 1: "command"}
 
 
@@ -93,7 +94,8 @@ def expected_lines(scenario: dict, root: str) -> list:
         (destination,) = struct.unpack_from("<Q", data, DESTINATION_AT)
         (serial,) = struct.unpack_from("<Q", data, SERIAL_AT)
         topic = f"{root.strip('/')}/{MESSAGE_TYPES[data[1]]}/to/{destination:016X}/from/{serial:016X}"
-        qos = 0 if MESSAGE_TYPES[data[1]] == "telemetry" else 1
+        # Same rule as rpi-app lmash_qos: a command, or telemetry that carries the ACK flag, is QoS 1.
+        qos = 0 if MESSAGE_TYPES[data[1]] == "telemetry" and not data[FLAGS_AT] & ACK_FLAG else 1
         lines.append(f"{topic} {qos} {data.hex()}")
     return lines
 

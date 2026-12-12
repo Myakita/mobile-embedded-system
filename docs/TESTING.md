@@ -21,7 +21,7 @@
 | IP-2 | `cli.py` → edge | 54 байта LMash v1 в рамке К-1 (59 байт, `protocol/spec/uart-framing-v1.md`) через pty (в образе — дополнительный serial QEMU на порту `0x2e8`) | есть: `EDGE=host` и `EDGE=qemu` |
 | IP-3 | edge → брокер | MQTT 8883, TLS, логин, QoS 0 для TELEMETRY и QoS 1 для COMMAND; топик `<root>/<path>/telemetry/to/<dst>/from/<src>` как в `MqttTopicBuilder` приложения | есть (`rpi-app/`, #22) |
 | IP-4 | брокер → приложение | подписка приложения, разбор пакета (`LMashPayload`) | есть (`stand.yml`, #26) |
-| IP-5 | приложение → брокер → edge | COMMAND в обратную сторону | вне объёма этого этапа |
+| IP-5 | приложение → брокер → edge | запечатанный приказ вниз, ACK вверх | есть для командира-скрипта (`ci/stand_order.py`, ниже), для приложения нет |
 
 CAN, I²C и GPIO у `cli.py` есть как самостоятельные интерфейсы (`can.send`, `i2c.*`, `gpio.*`), но
 полный пакет LMash в классический CAN-кадр (8 байт) не помещается, поэтому сквозной путь телеметрии
@@ -131,8 +131,9 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 
 Приложение закрыто до подключения (enrollment), поэтому на стенде оно подключается само: debug-сборка читает
 `provision.properties` рядом с `broker.properties` и проходит тот же код подключения; в release на его месте заглушка, которая файлов не читает.
-Приказ и ACK стенд не проверяет (ACL брокера стенда узкий): они покрыты юнит-тестами и `androidTest`
-(`MainActivitySmokeTest` сам подключает командира и требует устройство без блокировки экрана).
+Приложение приказ и ACK на стенде не проверяет: они покрыты юнит-тестами и `androidTest`
+(`MainActivitySmokeTest` сам подключает командира и требует устройство без блокировки экрана). Путь
+приказа и ACK на стороне edge проверяет `ci/stand_order.py` со скриптом-командиром (раздел «Приказ вниз и ACK»).
 
 Остальные тесты — **предложение** по задачам-исполнителям; состав и ID уточняет тот, кто их делает,
 критерии PASS пишутся в этой же таблице тем же образом:
@@ -265,6 +266,30 @@ AES-256-GCM и ChaCha20-Poly1305. Полезная нагрузка — текс
 `protocol/vectors/envelope/aead-v1.json`. Тест
 `com.example.mobile_embedded_system.security.BenchEnvelopeTest` в CI приложения читает тот же
 `aead-v1.json` из assets androidTest; аргумент instrumentation `benchVectors` не нужен.
+
+### Приказ вниз и ACK (`ci/stand_order.py`, `make bench`)
+
+edge с `serial=` в `edge.conf` подписывается на `<prefix>/command/to/<serial>/from/+` (QoS 1) для каждого префикса
+`topic_root`. С ключом `key=<keyId>:<профиль>:<hex>` (профили `AES-128-GCM`, `AES-256-GCM`, `ChaCha20-Poly1305`,
+ключ можно повторить до 8 раз) edge принимает только конверт: флаг `0x03`, AAD = первые 10 байт конверта + хвост
+топика (`command/to/<serial>/from/<id>`), или флаг `0x01`. Принятый кадр (COMMAND для этого серийника) уходит в UART
+рамкой К-1 и печатается `edge: command to uart 54 bytes`; отброшенный печатается `edge: dropped command: <причина>`,
+причины: `bad key`, `bad tag`, `plaintext not allowed`, `bad frame`, `wrong destination serial`. Исходящие кадры edge с
+ключом запечатывает первым ключом (флаг `0x03`, случайный IV); QoS 1 у COMMAND и у TELEMETRY с флагом ACK `0x40`.
+
+Стенд: `lib.sh` пишет эти строки в `edge.conf` (`serial=` всегда, `key=` только если задана `STAND_EDGE_KEY`, поэтому
+сценарии E2E-01..05 остаются с открытыми кадрами) и ACL: edge читает фильтры приказов, логин приложения их пишет.
+
+`python3 ci/stand_order.py <edge>` играет командира (логин приложения, `paho-mqtt` и `cryptography`), а сценарий
+`tests/orders/ORDER-01-ack.json` (вне `tests/e2e/`, `make e2e` его не берёт) играет устройство через `uart.expect`
+(приказ дошёл до UART байт в байт) и `uart.send` (ответный ACK). Проверяется: пять приказов, которые edge обязан
+отбросить (неизвестный keyId, чужой ключ, конверт, переадресованный на другой `from/<id>`, открытые 54 байта при
+заданном ключе, кадр для другого destination) не доходят до UART и логируются по одной строке с причиной; ACK пришёл
+запечатанным (флаг `0x03`, QoS 1), открывается под своим топиком, `ackedSequence` равен sequence приказа,
+`ackResult` = 0, адресован командиру; ACL (ответ брокера MQTT 5 с кодом 135): приложение не пишет приказ чужому серийнику
+и не пишет в telemetry, edge не пишет приказ самому себе. Чистые части скрипта покрывает `ci/test_stand_order_spec.py`,
+генерацию `edge.conf` и ACL: `ci/test_stand_downlink_spec.py`. Приказы живут в QoS 1 с чистой сессией edge: приказ,
+отправленный, пока edge не подключён, теряется; повторную защиту (дубли по sequence) edge не делает.
 
 ### Векторы контрактов
 

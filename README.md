@@ -26,6 +26,40 @@ make docker-demo
 
 В демо: `t` — кадр телеметрии, `b` — битый кадр (edge его отбрасывает), `n 5` — серия, `q` — выход.
 
+**Windows.** Тот же шаг 2, но через WSL2: сборка и сценарии рассчитаны на Linux, а `bash`-скрипты и `Makefile`
+с окончаниями строк CRLF в контейнере не запускаются (`bad interpreter`, `missing separator`).
+
+1. Включите WSL2 и поставьте Docker Desktop с галочкой *Settings → Resources → WSL integration* для вашего дистрибутива.
+2. Клонируйте внутри WSL, в `~/`, а не в `/mnt/c/...`: через границу файловых систем bind-mount в Docker в разы
+   медленнее, а права и регистр имён ведут себя иначе. Дальше все команды (`make docker-check`, `make docker-demo`)
+   запускаются из терминала WSL так же, как на Linux.
+3. Клон, сделанный до появления `.gitattributes` (он задаёт LF для всех файлов, кроме `*.bat`), уже лежит с CRLF
+   и сам не исправится. Проще всего клонировать заново. Если клон нужно сохранить, перепроверьте файлы; это **стирает незакоммиченные правки**:
+
+   ```bash
+   git rm -r --cached . && git reset --hard
+   git submodule foreach --recursive 'git rm -r --cached . && git reset --hard'
+   ```
+
+   `make guard` (проверка `line-endings`) покажет, какие файлы остались с CRLF.
+
+Если WSL2 использовать нельзя, `make` заменяют две команды Docker (взяты из цели `docker-check` в `Makefile`):
+
+```powershell
+docker build -q -f ci/dev.Dockerfile -t mes-dev .
+docker run --rm -e CI=1 -v "${PWD}:/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
+```
+
+В Git Bash то же самое, но Git Bash переписывает пути, которые начинаются с `/`, поэтому нужны `MSYS_NO_PATHCONV=1`
+и путь Windows через `pwd -W`; для интерактивных запусков (демо, `-it`) добавьте `winpty`:
+
+```bash
+MSYS_NO_PATHCONV=1 docker run --rm -e CI=1 -v "$(pwd -W):/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
+MSYS_NO_PATHCONV=1 winpty docker run --rm -it -v "$(pwd -W):/repo" mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker
+```
+
+Windows-варианты на самой Windows не прогонялись; через WSL2 команды те же, что на Linux.
+
 **3. Весь стенд из файлов выпуска: образ в QEMU + брокер + эмулятор.** Нужны QEMU, `mosquitto`, `zstd`, `openssl`
 (Mac: `brew install qemu mosquitto zstd gh`; Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd openssl gh`).
 

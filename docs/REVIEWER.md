@@ -33,6 +33,35 @@ demo> n 5                     серия из 5 кадров
 demo> q                       выход; всё останавливается
 ```
 
+### Windows
+
+Используйте WSL2: сборка и сценарии рассчитаны на Linux, а файлы с окончаниями строк CRLF (`ci/*.sh`, `Makefile`)
+в контейнере не запускаются (`bad interpreter`, `missing separator`).
+
+- Docker Desktop с включённой *WSL integration* для вашего дистрибутива; клонируйте в `~/`, а не в `/mnt/c/...`
+  (иначе bind-mount в Docker в разы медленнее). Команды раздела 1 запускаются из терминала WSL как на Linux.
+- В репозитории есть `.gitattributes` (LF для всего, кроме `*.bat`). Клон, сделанный до него, остаётся с CRLF:
+  склонируйте заново или перепроверьте файлы (стирает незакоммиченные правки):
+  `git rm -r --cached . && git reset --hard`, затем то же в сабмодулях:
+  `git submodule foreach --recursive 'git rm -r --cached . && git reset --hard'`. `make guard` (проверка
+  `line-endings`) называет файлы, оставшиеся с CRLF.
+- Без WSL2, PowerShell (команды из цели `docker-check`):
+
+  ```text
+  docker build -q -f ci/dev.Dockerfile -t mes-dev .
+  docker run --rm -e CI=1 -v "${PWD}:/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
+  ```
+
+- Без WSL2, Git Bash: нужны `MSYS_NO_PATHCONV=1` (иначе пути вида `/repo` переписываются) и путь Windows через
+  `pwd -W`; для `-it` (демо) добавьте `winpty`:
+
+  ```text
+  MSYS_NO_PATHCONV=1 docker run --rm -e CI=1 -v "$(pwd -W):/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
+  MSYS_NO_PATHCONV=1 winpty docker run --rm -it -v "$(pwd -W):/repo" mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker
+  ```
+
+Эти варианты на самой Windows не прогонялись.
+
 ## 2. Образ Yocto в QEMU
 
 Нужны `qemu-system-x86_64`, `mosquitto`, `mosquitto_sub`, `mosquitto_pub`, `openssl`, `zstd`. На Mac:
@@ -108,7 +137,8 @@ Android-эмулятор (`README.md`, строка с «Используютс�
   неё нет (`docs/TESTING.md`, «Учебный термометр и debug-экран Android»).
 - **Android-часть вручную.** Экраны приложения проходит участник руками по чек-листу Р-01…Р-17 в
   `docs/acceptance/README.md` (например, карта — Р-07, иерархия — Р-04). Экран «Стенд термометра» в чек-листе не
-  назван; его ручная проверка описана в `docs/TESTING.md`, «Учебный термометр и debug-экран Android». Автоматический
+  назван; значка в лаунчере у него нет, запуск: `adb shell am start -n com.example.mobile_embedded_system/.transport.TemperatureBenchActivity`.
+  Ручная проверка описана в `docs/TESTING.md`, «Учебный термометр и debug-экран Android». Автоматический
   прогон `ci/stand_direct_ui.py` требует выделенный AVD (`docs/TESTING.md`, «Прямой TCP»). Приложение автоматически
   участвует в `stand.yml`; `make fullstand` и `make demo` подключают его, если `adb` видит запущенный Android-эмулятор
   (`ci/fullstand.sh`, `docs/DEMO.md`). `ANDROID=skip` отключает это. В `docs/DEMO.md` часть с приложением отдельно

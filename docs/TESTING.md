@@ -166,7 +166,9 @@ L0–L1 дают быструю обратную связь, но финальн
 `python emulator/stand/temperature.py <edge.conf> <путь-к-файлу-SQLite>`.
 Используйте edge.conf для хоста и тот же файл SQLite после перезапуска.
 
-В debug-сборке откройте «Стенд термометра». Экран ищет
+В debug-сборке откройте «Стенд термометра»: у него нет значка в лаунчере (иначе Run в Android Studio
+открывал бы его вместо `MainActivity`), запустите командой
+`adb shell am start -n com.example.mobile_embedded_system/.transport.TemperatureBenchActivity`. Экран ищет
 `stand/broker.properties` и `stand/ca.crt` во внутреннем каталоге приложения,
 а при отсутствии свойств использует внешний каталог приложения, куда их
 копирует `ci/stand.py`. «Прочитать состояние»
@@ -212,7 +214,8 @@ adb shell -T 'run-as com.example.mobile_embedded_system sh -c "cat > files/stand
 python3 emulator/stand/temperature.py path/to/edge.conf path/to/sensor.sqlite --sample-key temperature.key
 ```
 
-Перезапустите экран «Стенд термометра». При валидном ключе и принятом
+Перезапустите экран «Стенд термометра» (`adb shell am force-stop com.example.mobile_embedded_system`, затем та же
+команда `am start -n …/.transport.TemperatureBenchActivity`). При валидном ключе и принятом
 отсчёте экран показывает температуру. Образец передаётся по
 `bench/temperature/sample-encrypted` как 12 байт случайного nonce,
 затем шифротекст AES-256-GCM и 16 байт тега. Имя топика аутентифицируется

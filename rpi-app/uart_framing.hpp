@@ -13,6 +13,9 @@ constexpr std::size_t UART_FRAME_SIZE = 59;
 
 uint16_t crc16_ccitt_false(const uint8_t* data, std::size_t size);
 
+// The K-1 frame around one LMash payload (LMASH_V1_SIZE bytes): the inverse of UartDeframer.
+std::array<uint8_t, UART_FRAME_SIZE> uart_frame_encode(const uint8_t* payload);
+
 // Incremental receiver: bytes go in as they arrive, accepted payloads and errors come out in stream
 // order. A bad LEN or CRC drops one 0xA5 and resumes the search from the next byte, so a short or
 // garbled frame costs only itself, not every frame after it.

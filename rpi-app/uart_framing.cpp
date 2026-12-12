@@ -26,6 +26,19 @@ uint16_t crc16_ccitt_false(const uint8_t* data, std::size_t size)
     return crc;
 }
 
+std::array<uint8_t, UART_FRAME_SIZE> uart_frame_encode(const uint8_t* payload)
+{
+    std::array<uint8_t, UART_FRAME_SIZE> frame {};
+    frame[0] = SOF0;
+    frame[1] = SOF1;
+    frame[LEN_AT] = static_cast<uint8_t>(LMASH_V1_SIZE);
+    std::copy_n(payload, LMASH_V1_SIZE, frame.begin() + PAYLOAD_AT);
+    const uint16_t crc = crc16_ccitt_false(frame.data() + LEN_AT, 1 + LMASH_V1_SIZE);
+    frame[CRC_AT] = static_cast<uint8_t>(crc & 0xFF);
+    frame[CRC_AT + 1] = static_cast<uint8_t>(crc >> 8);
+    return frame;
+}
+
 UartDeframer::Verdict UartDeframer::verdict_at(std::size_t at) const
 {
     const std::size_t left = buffer_.size() - at;

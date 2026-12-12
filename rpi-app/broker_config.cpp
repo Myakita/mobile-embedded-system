@@ -1,5 +1,6 @@
 #include "broker_config.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 
@@ -43,26 +44,155 @@ bool parse_port(const std::string& value, uint16_t& port)
     return true;
 }
 
-bool assign(BrokerConfig& config, const std::string& key, const std::string& value, std::string& error)
+bool is_hex(const std::string& text)
 {
+    for (const char c : text)
+    {
+        if (!std::isxdigit(static_cast<unsigned char>(c)))
+        {
+            return false;
+        }
+    }
+    return !text.empty();
+}
+
+std::vector<uint8_t> hex_bytes(const std::string& text)
+{
+    std::vector<uint8_t> bytes;
+    for (std::size_t i = 0; i + 1 < text.size(); i += 2)
+    {
+        bytes.push_back(static_cast<uint8_t>(std::stoul(text.substr(i, 2), nullptr, 16)));
+    }
+    return bytes;
+}
+
+bool parse_serial(const std::string& value, std::string& serial)
+{
+    if (value.size() != 16 || !is_hex(value))
+    {
+        return false;
+    }
+    serial = value;
+    for (char& c : serial)
+    {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return true;
+}
+
+bool parse_key_id(const std::string& text, uint64_t& id)
+{
+    uint64_t value = 0;
+    if (text.empty() || text.size() > 20)
+    {
+        return false;
+    }
+    for (const char c : text)
+    {
+        const unsigned digit = static_cast<unsigned>(c - '0');
+        if (!std::isdigit(static_cast<unsigned char>(c)) || value > (UINT64_MAX - digit) / 10)
+        {
+            return false;
+        }
+        value = value * 10 + digit;
+    }
+    id = value;
+    return true;
+}
+
+// "<keyId>:<profile>:<hex>"; the message never contains the key.
+bool parse_key(const std::string& value, std::vector<EnvelopeKey>& keys, std::string& error)
+{
+    error.clear();
+    const auto first = value.find(':');
+    const auto second = first == std::string::npos ? first : value.find(':', first + 1);
+    if (second == std::string::npos || value.find(':', second + 1) != std::string::npos)
+    {
+        error = "key: expected <keyId>:<profile>:<hex>";
+        return false;
+    }
+    EnvelopeKey key;
+    const std::string profile = value.substr(first + 1, second - first - 1);
+    const std::string hex = value.substr(second + 1);
+    if (!parse_key_id(value.substr(0, first), key.id))
+    {
+        error = "key: keyId must be a decimal number below 2^64";
+    }
+    else if (!envelope_parse_profile(profile, key.profile))
+    {
+        error = "key: unknown profile '" + profile + "'";
+    }
+    else if (!is_hex(hex) || hex.size() != 2 * envelope_key_size(key.profile))
+    {
+        error = "key: " + profile + " needs " + std::to_string(2 * envelope_key_size(key.profile)) +
+                " hex digits";
+    }
+    else if (keys.size() >= MAX_ENVELOPE_KEYS)
+    {
+        error = "key: at most " + std::to_string(MAX_ENVELOPE_KEYS) + " keys";
+    }
+    else if (std::any_of(
+                 keys.begin(), keys.end(), [&key](const EnvelopeKey& known) { return known.id == key.id; }))
+    {
+        error = "key: duplicate keyId " + std::to_string(key.id);
+    }
+    if (!error.empty())
+    {
+        return false;
+    }
+    key.key = hex_bytes(hex);
+    keys.push_back(std::move(key));
+    return true;
+}
+
+enum class Special
+{
+    No,
+    Ok,
+    Bad
+};
+
+// The keys with their own syntax. Special::No: `key` is a plain string setting, handled by assign().
+Special
+assign_special(BrokerConfig& config, const std::string& key, const std::string& value, std::string& error)
+{
+    bool ok = true;
     if (key == "port")
     {
-        if (!parse_port(value, config.port))
-        {
-            error = "port: expected 1-65535, got '" + value + "'";
-            return false;
-        }
-        return true;
+        ok = parse_port(value, config.port);
+        error = ok ? "" : "port: expected 1-65535, got '" + value + "'";
     }
-    if (key == "publish_topic")
+    else if (key == "publish_topic")
     {
-        if (value.empty() || value.find_first_of("+#") != std::string::npos)
+        ok = !value.empty() && value.find_first_of("+#") == std::string::npos;
+        error = ok ? "" : "publish_topic must name an exact MQTT topic";
+        if (ok)
         {
-            error = "publish_topic must name an exact MQTT topic";
-            return false;
+            config.publish_topics.insert(value);
         }
-        config.publish_topics.insert(value);
-        return true;
+    }
+    else if (key == "serial")
+    {
+        ok = parse_serial(value, config.serial);
+        error = ok ? "" : "serial: expected 16 hex digits";
+    }
+    else if (key == "key")
+    {
+        ok = parse_key(value, config.keys, error);
+    }
+    else
+    {
+        return Special::No;
+    }
+    return ok ? Special::Ok : Special::Bad;
+}
+
+bool assign(BrokerConfig& config, const std::string& key, const std::string& value, std::string& error)
+{
+    const Special special = assign_special(config, key, value, error);
+    if (special != Special::No)
+    {
+        return special == Special::Ok;
     }
     std::string* target = nullptr;
     if (key == "host")
@@ -120,6 +250,7 @@ bool parse_broker_config(std::istream& in, BrokerConfig& config, std::string& er
 {
     error.clear();
     config.publish_topics.clear();
+    config.keys.clear();
     std::string line;
     for (int number = 1; std::getline(in, line); ++number)
     {
@@ -158,4 +289,23 @@ bool load_broker_config(const std::string& path, BrokerConfig& config, std::stri
         return false;
     }
     return true;
+}
+
+std::vector<std::string> command_subscriptions(const std::string& topic_root, const std::string& serial)
+{
+    std::vector<std::string> filters;
+    std::string prefix;
+    std::size_t begin = 0;
+    while (begin <= topic_root.size())
+    {
+        const auto slash = topic_root.find('/', begin);
+        const std::size_t end = slash == std::string::npos ? topic_root.size() : slash;
+        if (end > begin)
+        {
+            prefix += (prefix.empty() ? "" : "/") + topic_root.substr(begin, end - begin);
+            filters.push_back(prefix + "/command/to/" + serial + "/from/+");
+        }
+        begin = end + 1;
+    }
+    return filters;
 }

@@ -31,3 +31,22 @@ add_executable(test_uart_framing test_uart_framing.cpp)
 target_link_libraries(test_uart_framing PRIVATE edge_core PkgConfig::JSONC)
 target_compile_definitions(test_uart_framing PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
 add_test(NAME uart_framing COMMAND test_uart_framing)
+
+add_executable(test_envelope test_envelope.cpp)
+target_link_libraries(test_envelope PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_envelope PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME envelope COMMAND test_envelope)
+
+add_executable(test_link test_link.cpp)
+target_link_libraries(test_link PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_link PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME link COMMAND test_link)
+
+add_executable(test_broker_config_keys test_broker_config_keys.cpp)
+target_link_libraries(test_broker_config_keys PRIVATE edge_core)
+add_test(NAME broker_config_keys COMMAND test_broker_config_keys)
+
+add_executable(test_lmash_ack test_lmash_ack.cpp)
+target_link_libraries(test_lmash_ack PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_lmash_ack PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME lmash_ack COMMAND test_lmash_ack)

@@ -2,6 +2,9 @@
 
 #include <mosquitto.h>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 namespace
 {
 void ensure_library()
@@ -11,6 +14,21 @@ void ensure_library()
 }
 
 constexpr int KEEPALIVE_SECONDS = 30;
+
+// Both ends non-blocking and close-on-exec: the writer is libmosquitto's thread, which must never stall.
+bool make_wake_pipe(int fds[2])
+{
+    if (::pipe(fds) != 0)
+    {
+        return false;
+    }
+    for (int i = 0; i < 2; ++i)
+    {
+        fcntl(fds[i], F_SETFL, fcntl(fds[i], F_GETFL) | O_NONBLOCK);
+        fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+    }
+    return true;
+}
 } // namespace
 
 void Mqtt::on_connect(mosquitto* mosq, void* self, int rc)
@@ -21,10 +39,15 @@ void Mqtt::on_connect(mosquitto* mosq, void* self, int rc)
         mqtt->connack_seen_ = true;
         mqtt->connack_rc_ = rc;
     }
-    if (rc == 0 && !mqtt->receive_topic_.empty() &&
-        mosquitto_subscribe(mosq, nullptr, mqtt->receive_topic_.c_str(), 1) != MOSQ_ERR_SUCCESS)
+    if (rc == 0)
     {
-        on_subscribe(mosq, self, 0, 0, nullptr);
+        for (const std::string& topic : mqtt->receive_topics_)
+        {
+            if (mosquitto_subscribe(mosq, nullptr, topic.c_str(), 1) != MOSQ_ERR_SUCCESS)
+            {
+                on_subscribe(mosq, self, 0, 0, nullptr);
+            }
+        }
     }
     mqtt->changed_.notify_all();
 }
@@ -34,8 +57,8 @@ void Mqtt::on_subscribe(mosquitto*, void* self, int, int count, const int* grant
     auto* mqtt = static_cast<Mqtt*>(self);
     {
         std::lock_guard<std::mutex> lock(mqtt->mutex_);
-        mqtt->suback_seen_ = true;
-        mqtt->suback_ok_ = count == 1 && granted_qos[0] == 1;
+        ++mqtt->subacks_seen_;
+        mqtt->suback_ok_ = mqtt->suback_ok_ && count == 1 && granted_qos[0] == 1;
     }
     mqtt->changed_.notify_all();
 }
@@ -53,9 +76,33 @@ void Mqtt::on_message(mosquitto*, void* self, const mosquitto_message* message)
         {
             return;
         }
-        mqtt->received_.emplace(static_cast<const char*>(message->payload), message->payloadlen);
+        std::string payload(static_cast<const char*>(message->payload),
+                            static_cast<std::size_t>(message->payloadlen));
+        mqtt->received_.push({message->topic, std::move(payload)});
+        // After the push and under the lock, so next_message() never clears a byte it has no message for.
+        if (mqtt->wake_[1] >= 0)
+        {
+            const char byte = 1;
+            (void)!::write(mqtt->wake_[1], &byte, 1);
+        }
     }
     mqtt->changed_.notify_all();
+}
+
+std::optional<MqttMessage> Mqtt::next_message()
+{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (received_.empty())
+    {
+        char drain[16];
+        while (wake_[0] >= 0 && ::read(wake_[0], drain, sizeof drain) > 0)
+        {
+        }
+        return std::nullopt;
+    }
+    auto result = std::move(received_.front());
+    received_.pop();
+    return result;
 }
 
 std::optional<std::string> Mqtt::receive(std::chrono::milliseconds timeout)
@@ -65,7 +112,7 @@ std::optional<std::string> Mqtt::receive(std::chrono::milliseconds timeout)
     {
         return std::nullopt;
     }
-    auto result = std::move(received_.front());
+    auto result = std::move(received_.front().payload);
     received_.pop();
     return result;
 }
@@ -96,9 +143,26 @@ bool Mqtt::open(const BrokerConfig& config,
                 std::chrono::milliseconds timeout,
                 const std::string& receive_topic)
 {
+    std::vector<std::string> topics;
+    if (!receive_topic.empty())
+    {
+        topics.push_back(receive_topic);
+    }
+    return open(config, timeout, topics);
+}
+
+bool Mqtt::open(const BrokerConfig& config,
+                std::chrono::milliseconds timeout,
+                const std::vector<std::string>& receive_topics)
+{
     close();
-    receive_topic_ = receive_topic;
+    receive_topics_ = receive_topics;
     ensure_library();
+    if (!receive_topics_.empty() && !make_wake_pipe(wake_))
+    {
+        last_error_ = "cannot create the wake-up pipe";
+        return false;
+    }
 
     mosq_ = mosquitto_new(config.client_id.c_str(), true, this);
     if (mosq_ == nullptr)
@@ -153,8 +217,9 @@ bool Mqtt::open(const BrokerConfig& config,
         close();
         return false;
     }
-    if (!receive_topic_.empty() &&
-        (!changed_.wait_for(lock, timeout, [this] { return suback_seen_; }) || !suback_ok_))
+    const std::size_t wanted = receive_topics_.size();
+    const auto all_answered = [this, wanted] { return subacks_seen_ >= wanted; };
+    if (wanted > 0 && (!changed_.wait_for(lock, timeout, all_answered) || !suback_ok_))
     {
         last_error_ = "MQTT broker did not grant the requested QoS 1 subscription";
         lock.unlock();
@@ -206,10 +271,18 @@ void Mqtt::close()
     std::lock_guard<std::mutex> lock(mutex_);
     connack_seen_ = false;
     connack_rc_ = 0;
-    suback_seen_ = false;
-    suback_ok_ = false;
+    subacks_seen_ = 0;
+    suback_ok_ = true;
     acked_mid_ = -1;
     last_log_.clear();
-    receive_topic_.clear();
+    receive_topics_.clear();
+    for (int& fd : wake_)
+    {
+        if (fd >= 0)
+        {
+            ::close(fd);
+            fd = -1;
+        }
+    }
     received_ = {};
 }

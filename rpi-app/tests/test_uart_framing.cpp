@@ -110,6 +110,48 @@ void vectors_whole() { vectors(0); }
 void vectors_byte_by_byte() { vectors(1); }
 void vectors_in_7_byte_chunks() { vectors(7); }
 
+// The encoder against the vector: "one-frame" is exactly one K-1 frame of the payload it lists.
+void encode_matches_the_one_frame_vector()
+{
+    json_object* root = json_object_from_file(PROTOCOL_VECTORS_DIR "/uart/uart-framing-v1.json");
+    CHECK(root != nullptr);
+    if (root == nullptr)
+    {
+        return;
+    }
+    json_object* item = json_object_array_get_idx(root, 0);
+    CHECK_EQ(text(item, "name"), std::string("one-frame"));
+    json_object* payloads = nullptr;
+    json_object_object_get_ex(item, "payloadsHex", &payloads);
+    const auto payload = from_hex(json_object_get_string(json_object_array_get_idx(payloads, 0)));
+    CHECK_EQ(payload.size(), LMASH_V1_SIZE);
+    const auto frame = uart_frame_encode(payload.data());
+    CHECK_EQ(to_hex(frame.data(), frame.size()), text(item, "streamHex"));
+    json_object_put(root);
+}
+
+// Whatever the encoder writes, the deframer takes back, whole or one byte at a time.
+void encode_then_deframe_round_trips()
+{
+    std::vector<uint8_t> payload(LMASH_V1_SIZE);
+    for (std::size_t i = 0; i < payload.size(); ++i)
+    {
+        payload[i] = static_cast<uint8_t>(0xA5 ^ (i * 37));
+    }
+    payload[0] = 0xA5;
+    payload[1] = 0x5A;
+    const auto frame = uart_frame_encode(payload.data());
+    CHECK_EQ(frame.size(), UART_FRAME_SIZE);
+    for (const std::size_t chunk : {std::size_t(0), std::size_t(1)})
+    {
+        UartDeframer deframer;
+        const auto taken = run(deframer, std::vector<uint8_t>(frame.begin(), frame.end()), chunk);
+        CHECK_EQ(taken.size(), std::size_t(1));
+        CHECK_EQ(taken.empty() ? std::string() : taken[0], to_hex(payload.data(), payload.size()));
+        CHECK_EQ(deframer.stats().discarded, std::size_t(0));
+    }
+}
+
 void crc_check_value()
 {
     const std::string check = "123456789";
@@ -123,6 +165,8 @@ int main()
         {"vectors_whole", vectors_whole},
         {"vectors_byte_by_byte", vectors_byte_by_byte},
         {"vectors_in_7_byte_chunks", vectors_in_7_byte_chunks},
+        {"encode_matches_the_one_frame_vector", encode_matches_the_one_frame_vector},
+        {"encode_then_deframe_round_trips", encode_then_deframe_round_trips},
         {"crc_check_value", crc_check_value},
     };
     return ut::run(cases);

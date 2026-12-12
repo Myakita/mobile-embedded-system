@@ -8,11 +8,19 @@
 #include <optional>
 #include <queue>
 #include <string>
+#include <vector>
 
 #include "broker_config.hpp"
 
 struct mosquitto;
 struct mosquitto_message;
+
+// One message taken off a subscription.
+struct MqttMessage
+{
+    std::string topic;
+    std::string payload;
+};
 
 // Blocking MQTT client over libmosquitto, in the style of emulator/interface: bool results and
 // last_error(). libmosquitto's own thread runs the network loop and reconnects after a drop, so
@@ -30,9 +38,13 @@ public:
 
     // TLS with config.cafile (server certificate and host name are verified), password login if
     // config.user is set. Returns true after the broker's CONNACK, false on a refusal or after `timeout`.
+    // With a receive topic (or several) it also waits for the QoS 1 grant of every subscription.
     bool open(const BrokerConfig& config,
               std::chrono::milliseconds timeout = std::chrono::seconds(10),
               const std::string& receive_topic = {});
+    bool open(const BrokerConfig& config,
+              std::chrono::milliseconds timeout,
+              const std::vector<std::string>& receive_topics);
 
     // QoS 0 completes after socket send, QoS 1 after the broker acknowledges the message.
     bool publish(const std::string& topic,
@@ -42,7 +54,15 @@ public:
                  std::chrono::milliseconds timeout = std::chrono::seconds(10));
 
     void close();
+
+    // Payload of the next message, waiting up to `timeout` (the benchmarks' way of reading).
     std::optional<std::string> receive(std::chrono::milliseconds timeout);
+
+    // Topic and payload of the next message without waiting; std::nullopt when there is none. Meant
+    // for a poll loop: wake_fd() becomes readable when a message arrives, and the call that finds the
+    // queue empty clears it again, so read until std::nullopt.
+    std::optional<MqttMessage> next_message();
+    int wake_fd() const noexcept { return wake_[0]; }
 
     bool is_open() const noexcept { return mosq_ != nullptr; }
     const std::string& last_error() const noexcept { return last_error_; }
@@ -61,10 +81,11 @@ private:
     std::condition_variable changed_;
     bool connack_seen_ {false};
     int connack_rc_ {0};
-    bool suback_seen_ {false};
-    bool suback_ok_ {false};
+    std::size_t subacks_seen_ {0};
+    bool suback_ok_ {true};
     int acked_mid_ {-1};
     std::string last_log_;
-    std::string receive_topic_;
-    std::queue<std::string> received_;
+    std::vector<std::string> receive_topics_;
+    std::queue<MqttMessage> received_;
+    int wake_[2] {-1, -1};
 };

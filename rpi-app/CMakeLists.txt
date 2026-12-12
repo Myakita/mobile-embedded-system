@@ -7,9 +7,9 @@ pkg_check_modules(JSONC REQUIRED IMPORTED_TARGET json-c)
 find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 # guard:deps:end
 
-add_library(edge_core telemetry.cpp broker_config.cpp lmash.cpp mqtt.cpp uart_framing.cpp)
+add_library(edge_core telemetry.cpp broker_config.cpp envelope.cpp link.cpp lmash.cpp mqtt.cpp uart_framing.cpp)
 target_include_directories(edge_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${MOSQUITTO_INCLUDE_DIRS})
-target_link_libraries(edge_core PUBLIC periph ${MOSQUITTO_LIBRARIES})
+target_link_libraries(edge_core PUBLIC periph ${MOSQUITTO_LIBRARIES} OpenSSL::Crypto)
 target_link_directories(edge_core PUBLIC ${MOSQUITTO_LIBRARY_DIRS})
 target_compile_options(edge_core PUBLIC ${MOSQUITTO_CFLAGS_OTHER})
 

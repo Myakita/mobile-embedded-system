@@ -77,15 +77,21 @@ jobs:
       # restore + save instead of actions/cache: that one saves only on success, and a failed
       # multi-hour build is exactly when the sstate is worth keeping. Unique key per run, since
       # an existing key is never overwritten; restore picks the newest one by prefix.
+      # Only sstate is cached, not downloads/: with sstate warm bitbake runs setscene tasks and
+      # fetches no sources, so a cached downloads/ (the kernel's git clone and tarballs) was
+      # several GB that only mattered for recipes whose sstate missed, and with it the cache
+      # (10.13 GiB at 2026-12-13) no longer fit the repo's 10 GB quota: it was evicted and every
+      # run was cold. A recipe that changes just fetches its own sources again.
       - uses: actions/cache/restore@v4
         with:
-          path: .yocto-cache
+          path: .yocto-cache/sstate
           key: yocto-${{ hashFiles('yocto/kas.yml') }}-${{ github.run_id }}
           restore-keys: |
             yocto-${{ hashFiles('yocto/kas.yml') }}-
             yocto-
 
       - name: Build image
+        id: build
         run: |
           start=$(date +%s)
           bash yocto/build.sh
@@ -166,11 +172,11 @@ jobs:
             echo "- CPUs: $(nproc), RAM: $(free -g | awk '/Mem/{print $2}') GB"
             echo "- Disk free after build: $(df -h / | awk 'NR==2{print $4}')"
             echo "- Build time: ${build_seconds:-n/a} s; /dev/kvm: $([ -w /dev/kvm ] && echo yes || echo no)"
-            echo "- Cache: $(du -sh .yocto-cache 2>/dev/null | cut -f1) (sstate $(du -sh .yocto-cache/sstate 2>/dev/null | cut -f1), downloads $(du -sh .yocto-cache/downloads 2>/dev/null | cut -f1))"
-            cache_kb=$(du -sk .yocto-cache 2>/dev/null | cut -f1)
+            echo "- Cache saved: sstate $(du -sh .yocto-cache/sstate 2>/dev/null | cut -f1) (downloads $(du -sh .yocto-cache/downloads 2>/dev/null | cut -f1), not cached)"
+            cache_kb=$(du -sk .yocto-cache/sstate 2>/dev/null | cut -f1)
             cache_gb=$(( ${cache_kb:-0} / 1024 / 1024 ))
             if [ "$cache_gb" -ge 8 ]; then
-              echo "- **Cache is ${cache_gb} GB, near the 10 GB repo quota**: prune downloads/ or move sstate elsewhere"
+              echo "- **sstate is ${cache_gb} GB, near the 10 GB repo quota** (it is evicted above it and the next run is cold): find what grew it"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -179,19 +185,27 @@ jobs:
         if: always() && steps.resources.outputs.has_sstate == '1'
         uses: actions/cache/save@v4
         with:
-          path: .yocto-cache
+          path: .yocto-cache/sstate
           key: yocto-${{ hashFiles('yocto/kas.yml') }}-${{ github.run_id }}
 
-      # One ~9 GB copy per run would fill the repo's 10 GB cache quota and evict other caches
-      # (the Android job's Gradle ones). Keep only the copy this run just saved.
+      # One copy per run would fill the repo's 10 GB cache quota and evict other caches (the
+      # Android job's Gradle ones), so keep one. After a successful build that is the cache this
+      # run just saved (its sstate was pruned, so it may be smaller than the old one). After a
+      # failed or cancelled build keep the largest: a run cancelled early (or started cold) saves
+      # a few hundred MB, and deleting the full cache in its favour would make the next run cold.
       - name: Drop older Yocto caches
         if: always() && steps.save.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP: yocto-${{ hashFiles('yocto/kas.yml') }}-${{ github.run_id }}
+          BUILD: ${{ steps.build.outcome }}
         run: |
-          gh cache list -R "$GITHUB_REPOSITORY" --key yocto- --limit 100 --json id,key \
-            --jq ".[] | select(.key != \"$KEEP\") | .id" |
+          gh cache list -R "$GITHUB_REPOSITORY" --key yocto- --limit 100 --json id,key,sizeInBytes >caches.json
+          if [ "$BUILD" != success ]; then
+            KEEP=$(jq -r 'max_by(.sizeInBytes).key' caches.json)
+          fi
+          echo "keeping $KEEP (build: $BUILD)"
+          jq -r --arg keep "$KEEP" '.[] | select(.key != $keep) | .id' caches.json |
             xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
 
       - name: Upload boot log

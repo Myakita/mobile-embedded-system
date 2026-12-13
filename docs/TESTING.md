@@ -145,6 +145,13 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | #30 | vladislavwrr | сценарии периферия → edge, включая ошибки и некорректные данные, в этом же формате |
 | #29 | echo1nfin | сценарии приложения как получателя и источника команд: предусловие, действие, ожидаемый результат (формат таблицы выше) |
 
+## Кадры для ручной приёмки
+
+`ci/accept_inject.py` кладёт на брокер стенда одиночный запечатанный кадр телеметрии (36.72 °C, пульс 84, 120/80): валидный
+(`good`), под чужим ключом (`wrong-key`), с перевёрнутым байтом тега (`bad-tag`) или без конверта (`plain`). Его проверяет
+`ci/test_accept_inject_spec.py` (в `make test`; нужен python `cryptography`, без него модуль пропускается). Использование и
+пункты чек-листа: `docs/acceptance/README.md`, «Как проходить на эмуляторах».
+
 ## Уровни запуска
 
 Один сценарий проходит несколько уровней; чем выше, тем дороже. Подробности CI — в [CI.md](CI.md).
@@ -291,6 +298,19 @@ edge с `serial=` в `edge.conf` подписывается на `<prefix>/comma
 генерацию `edge.conf` и ACL: `ci/test_stand_downlink_spec.py`. Приказы живут в QoS 1 с чистой сессией edge: приказ,
 отправленный, пока edge не подключён, теряется; повторную защиту (дубли по sequence) edge не делает.
 
+### Конфигурация устройства (`ci/stand_config.py`, `make bench`)
+
+`python3 ci/stand_config.py <edge>` играет командира (логин приложения, `paho-mqtt`) против edge с файлом состояния
+(`state=` в `edge.conf`, переменная `STAND_EDGE_STATE` для `lib.sh`) и брокера с ACL. Запрос — первый вектор
+`protocol/vectors/config/config-v1.json`, retained, QoS 1, на `<root>/config/to/<устройство>/from/<клиент>`; ответ на
+`.../config/to/<клиент>/from/<устройство>`. Проверяется: версия 4 применена и записана в файл; версия 2 — `VERSION_CONFLICT`,
+период вне диапазона — `INVALID`, запрос от не-администратора — `DENIED` (ответ уходит этому «отправителю», поэтому
+проверка по журналу edge), мусор остаётся без ответа; ACL (приложение не пишет запрос от чужого имени, edge не пишет в
+запросный топик); Р-05 — запрос, оставленный retained при остановленном edge, применяется после его запуска; Р-15 (часть
+про конфигурацию) — после перезапуска версия 5 на месте, версия 3 даёт `VERSION_CONFLICT` с версией 5. Чистые части скрипта:
+`ci/test_stand_config_spec.py`; ctest: `config_msg`, `edge_config_vectors` (`edge --bench-config`). В образе QEMU `state=`
+не задан, поэтому сохранение в госте этим скриптом не проверяется.
+
 ### Векторы контрактов
 
 Контракты #37 описаны в `protocol/spec/`, их примеры лежат в `protocol/vectors/`. Эмулятор,
@@ -302,7 +322,7 @@ edge и приложение читают один и тот же файл с д
 | К-1 обрамление UART | `protocol/spec/uart-framing-v1.md` | `protocol/vectors/uart/uart-framing-v1.json` | `emulator/tests/test_framing_spec.py` | #39 (cli.py, UartForwarder, edge) |
 | К-2 конверт шифрования | `protocol/spec/envelope-v1.md` | `protocol/vectors/envelope/aead-v1.json` | `emulator/tests/test_envelope_spec.py`; ctest `edge_envelope_vectors`; `BenchEnvelopeTest` | #41 (шифрование на edge), #42 (приложение) |
 | К-3 команда вниз, CHECK_IN | `protocol/spec/lmash-v1.md` | `protocol/vectors/command-check-in-v1.json`, `protocol/vectors/telemetry-check-in-response-v1.json` | `emulator/tests/test_lmash_v1_spec.py`; `lmash_edge` (`rpi-app/tests/test_lmash_edge.cpp`) | #38 (подписка edge), #42 (статусы по биту 0x80) |
-| К-4 конфигурация | `protocol/spec/config-v1.md` | `protocol/vectors/config/config-v1.json` | `emulator/tests/test_config_spec.py` | #39 (приём на устройстве), #42 (сообщение config в приложении) |
+| К-4 конфигурация | `protocol/spec/config-v1.md` | `protocol/vectors/config/config-v1.json` | `emulator/tests/test_config_spec.py`; ctest `edge_config_vectors`, `config_msg`; `ci/stand_config.py`; `ConfigExchangeTest` | #39 (приём на устройстве, сделан), #42 (сообщение config в приложении, сделан) |
 | К-5 прямое подключение | `protocol/spec/direct-v1.md` | `protocol/vectors/direct/direct-v1.json` | `emulator/tests/test_framing_spec.py` | #40 (прямой канал на edge), #42 (рамка и конверт в приложении) |
 | К-6 sequence | `protocol/spec/lmash-v1.md` | `protocol/vectors/sequence/sequence-v1.json` | `emulator/tests/test_lmash_contract_spec.py` | #39 (хранение на edge), #42 (приложение) |
 | К-7 LMesh | `protocol/spec/lmesh-v1.md` | `protocol/vectors/lmesh/lmesh-v1.json` | `emulator/tests/test_lmesh_spec.py` | #40 (заголовок в mesh_temperature.py), #43 (UDP-радио в QEMU, W1) |

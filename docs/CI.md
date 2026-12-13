@@ -49,7 +49,7 @@ make check          # локальные build + test + guard для эмуля�
 `linux/can.h`, `linux/i2c-dev.h` — их нет на macOS). На маке то же, что делает `ci.yml`, запускает
 
 ```bash
-make docker-check   # build + test + guard + e2e (со stand_acl) + demo-check + bench (в нём ci/stand_order.py: приказ в UART и ACK обратно через edge с ключом) в ubuntu:24.04 (ci/dev.Dockerfile), нативный arm64
+make docker-check   # build + test + guard + e2e (со stand_acl) + demo-check + bench (в нём ci/stand_order.py: приказ в UART и ACK обратно через edge с ключом; ci/stand_config.py: конфигурация с версией, отказы, сохранение между перезапусками) в ubuntu:24.04 (ci/dev.Dockerfile), нативный arm64
 ```
 
 Первый запуск собирает образ с libgpiod v2 и сразу гоняет проверки (~1.5 мин всего), дальше образ берётся из кэша Docker. Модулей ядра в

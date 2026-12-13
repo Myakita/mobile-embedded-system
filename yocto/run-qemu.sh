@@ -28,6 +28,9 @@ kvm=""
 #                          guest finds it by port address (yocto/meta-mes edge.init).
 #   QEMU_FWCFG_DIR=<dir>   every file in it becomes fw_cfg entry opt/mes/<name>, readable in the guest
 #                          under /sys/firmware/qemu_fw_cfg/by_name/opt/mes/<name>/raw.
+#   QEMU_ROOTFS=<file>     IMAGE_DIR only: the rootfs to boot, used as it is (no unpacking, no -snapshot), so
+#                          what the guest writes stays in that file and survives a restart. The caller owns
+#                          the copy (ci/stand_restart.py makes one per run).
 params=""
 if [ -n "${QEMU_UART:-}" ]; then
     params="$params -chardev serial,id=mesuart,path=$QEMU_UART -device isa-serial,chardev=mesuart,iobase=0x2e8,irq=3"
@@ -41,15 +44,22 @@ params="${params# }"
 
 if [ -n "${IMAGE_DIR:-}" ]; then
     command -v qemu-system-x86_64 >/dev/null || { echo "run-qemu.sh: IMAGE_DIR needs qemu-system-x86_64 on PATH" >&2; exit 1; }
-    rootfs="$IMAGE_DIR/rootfs.ext4"
-    if [ ! -f "$rootfs" ] && [ -f "$rootfs.zst" ]; then
-        zstd -dqf "$rootfs.zst" -o "$rootfs" || exit 1
+    if [ -n "${QEMU_ROOTFS:-}" ]; then
+        rootfs="$QEMU_ROOTFS"
+    else
+        rootfs="$IMAGE_DIR/rootfs.ext4"
+        if [ ! -f "$rootfs" ] && [ -f "$rootfs.zst" ]; then
+            zstd -dqf "$rootfs.zst" -o "$rootfs" || exit 1
+        fi
     fi
     [ -f "$rootfs" ] && [ -f "$IMAGE_DIR/bzImage" ] || { echo "run-qemu.sh: no bzImage and rootfs.ext4[.zst] in $IMAGE_DIR" >&2; exit 1; }
     # What runqemu runs for this image (boot.log of image.yml run 40192650949), without its
     # host-specific parts (port forwards, tftp, usb). slirp: the host is 10.0.2.2 to the guest.
-    # -snapshot keeps the artifact's rootfs unchanged, so a run can be repeated.
-    cmd="qemu-system-x86_64 -nographic -snapshot ${kvm:+-enable-kvm} -cpu IvyBridge -machine q35,i8042=off -smp 2 -m 256"
+    # -snapshot keeps the artifact's rootfs unchanged, so a run can be repeated. Not with QEMU_ROOTFS: then the
+    # file is the caller's copy and the guest's writes have to stay in it (the edge state survives a restart).
+    snapshot=" -snapshot"
+    [ -n "${QEMU_ROOTFS:-}" ] && snapshot=""
+    cmd="qemu-system-x86_64 -nographic${snapshot} ${kvm:+-enable-kvm} -cpu IvyBridge -machine q35,i8042=off -smp 2 -m 256"
     cmd="$cmd -serial mon:stdio -serial null"
     cmd="$cmd -netdev user,id=net0 -device virtio-net-pci,netdev=net0"
     cmd="$cmd -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0"

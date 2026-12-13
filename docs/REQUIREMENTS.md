@@ -59,7 +59,7 @@
 | US-23 | автосборка и проверка изменений | есть | `.github/workflows/ci.yml`, `ci/guard.py`, `Makefile` | сам `ci.yml` на каждый push |
 | US-24 | Linux-образ через Yocto | есть | `yocto/`, `.github/workflows/image.yml` | `image.yml`: сборка, загрузка в QEMU, сценарии внутри образа |
 | US-25 | автопроверка эмулятора, сети и приложения | есть | `ci/stand.py`, `tests/e2e/`, `.github/workflows/stand.yml` | `stand.yml`, `make e2e`, `make docker-check` |
-| US-26 | ручные сценарии по единому плану | частично | [acceptance/README.md](acceptance/README.md) (Р-01…Р-17) | журнал в `docs/acceptance/` | на v1.1.0-rc1 приёмка не проведена |
+| US-26 | ручные сценарии по единому плану | частично | [acceptance/README.md](acceptance/README.md) (Р-01…Р-17) | журнал в `docs/acceptance/` | независимая приёмка на v1.1.0-rc1 выполняется отдельно |
 | US-27 | проверенные сборки и развёртывание на стенде | есть | `.github/workflows/release.yml`, `ci/fullstand.sh`, `ci/demo.py` | `release.yml` (gate, prerelease, rollback); откат на предыдущий релиз в CI ещё не проходил |
 
 ## Что проверено автоматически, а что нет

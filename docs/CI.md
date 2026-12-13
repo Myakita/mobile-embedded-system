@@ -176,7 +176,7 @@ git push origin :refs/tags/full-1                  # удалить тег по�
 
 Откат проверяется без приложения (`ANDROID=skip`), сценарии стенда идут с `app-debug.apk`, а не с подписанным
 `app-release.apk` (`stand.yml` подписывает его секретами `MES_*` и сверяет сертификат с `vars.MES_APK_CERT_SHA256`),
-ручная приёмка Р-01…Р-17 не пройдена. Объём 1.0.0: `docs/releases/v1.0.0.md`.
+ручная приёмка Р-01…Р-17 выполняется отдельно. Объём 1.0.0: `docs/releases/v1.0.0.md`.
 
 См. план: `docs/User stories и MVP.md` §7, AC-09–AC-12.
 

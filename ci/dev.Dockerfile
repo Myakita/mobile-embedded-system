@@ -7,8 +7,8 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq && apt-get install -y --no-install-recommends \
         ca-certificates git sudo cmake g++ make pkg-config meson ninja-build libmosquitto-dev libjson-c-dev libssl-dev \
-        python3 python3-pip python3-yaml python3-cryptography clang-format openssl mosquitto mosquitto-clients \
-    && pip install --break-system-packages -q lizard \
+        python3 python3-pip python3-yaml python3-cryptography openssl mosquitto mosquitto-clients \
+    && pip install --break-system-packages -q lizard clang-format==21.1.6 \
     && rm -rf /var/lib/apt/lists/*
 
 # Same script CI runs; sudo is needed by its final `ninja install`.

@@ -105,8 +105,10 @@ jobs:
       - name: Install guard dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3 python3-pip clang-format
-          pip install --break-system-packages -q lizard
+          sudo apt-get install -y --no-install-recommends python3 python3-pip
+          # clang-format is pinned: the apt one follows the runner image (18 on 24.04, 21 on the next) and the two
+          # format a multi-line lambda differently; ci/dev.Dockerfile installs the same version
+          pip install --break-system-packages -q lizard clang-format==21.1.6
 
       - name: Run guard
         env:

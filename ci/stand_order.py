@@ -21,6 +21,7 @@ Needs mosquitto, mosquitto_pub, openssl, python3 with paho-mqtt 2.x and cryptogr
 import argparse
 import os
 import queue
+import re
 import secrets
 import shutil
 import subprocess
@@ -199,6 +200,15 @@ def wait_for_edge(emu: subprocess.Popen, log: Path) -> None:
     stand.wait_for(ready, edge_wait(60), "edge to open the UART")
 
 
+def wait_for_subscription(broker, root: str, serial: str) -> None:
+    """Orders are not retained: one published before the broker has edge's subscription is lost. edge prints
+    "reading frames from" right after it asks for the subscription, which in the guest on a runner is not yet
+    enough (the first negative order went missing there), so wait for the broker's own log line."""
+    pattern = re.compile(rf"\bedge \d+ {re.escape(root)}/command/to/{serial}/from/\+")
+    stand.wait_for(lambda: pattern.search((broker.dir / "broker.log").read_text(errors="replace")) is not None,
+                   edge_wait(30), "the broker to log edge's subscription to its command topic")
+
+
 def run(directory: Path, env: dict, edge: "Path | None", keys: dict) -> None:
     order, ack = scenario_frames(stand.cli.load_json(str(SCENARIO)))
     sender = int(env["EDGE_DESTINATION"], 16)
@@ -211,6 +221,7 @@ def run(directory: Path, env: dict, edge: "Path | None", keys: dict) -> None:
         emu = start_cli(directory, edge)
         try:
             wait_for_edge(emu, directory / "emu.log")
+            wait_for_subscription(broker, root, serial)
             for _label, where, payload, _reason in negatives:
                 commander.publish(where, payload)
             commander.publish(topic, seal(keys, KEY_ID, topic, order))

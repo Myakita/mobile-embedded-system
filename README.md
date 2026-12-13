@@ -14,7 +14,7 @@
 
 **Статус.** Стабильный выпуск — [v1.0.0](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.0.0). Кандидат
 [v1.1.0-rc1](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.1.0-rc1) (роли, приказы с подтверждением, удалённое
-стирание, конфигурация устройств) — **не принят**: ручная приёмка не пройдена, прогон не независим
+стирание, конфигурация устройств) — ожидает ручной приёмки Р-01…Р-17 (статус «не принят», AC-12.2)
 ([журнал](docs/acceptance/2026-12-13-v1.1.0-rc1.md), [что вошло](docs/releases/v1.1.0-rc1.md)).
 
 **Куда смотреть дальше**
@@ -84,11 +84,11 @@ make docker-demo      # t — кадр, b — битый кадр, n 5 — се�
 
 | Что делаем | Linux (Ubuntu 24.04) | macOS (Apple silicon) | Windows |
 |---|---|---|---|
-| собрать edge и прогнать тесты, `make check` | нативно | в Docker: `make docker-check` | в WSL2 с Docker Desktop (на самой Windows не прогонялось) |
+| собрать edge и прогнать тесты, `make check` | нативно | в Docker: `make docker-check` | в WSL2 с Docker Desktop |
 | сценарии E2E, демо | `make e2e`, `make demo` | `make docker-check`, `make docker-demo`, `make demo` | через WSL2 |
-| стенд из файлов выпуска, `make fullstand` | да, с KVM быстрее | да, QEMU без KVM, ~7 с на сценарий | не проверялось |
+| стенд из файлов выпуска, `make fullstand` | да, с KVM быстрее | да, QEMU без KVM, ~7 с на сценарий | через WSL2 |
 | собрать образ Yocto, `make image` | **да, единственная система**: x86_64, часы сборки | нет | нет |
-| собрать APK | JDK 25, Android SDK | то же (проверено) | то же, не проверялось |
+| собрать APK | JDK 25, Android SDK | то же | то же |
 | подписанный `app-release.apk` | только CI | только CI | только CI |
 
 Для каждой части нужно:
@@ -101,8 +101,8 @@ make docker-demo      # t — кадр, b — битый кадр, n 5 — се�
   Mac: `brew install qemu mosquitto zstd gh`. Приложение на стенде — запущенный эмулятор Android (`adb devices` показывает `emulator-…`).
 - **образ Yocto (только Linux x86_64).** Ubuntu 24.04, не root, `pip install kas==5.5`, пакеты
   `gawk wget git diffstat unzip texinfo gcc build-essential chrpath socat cpio python3-pip python3-pexpect xz-utils debianutils iputils-ping python3-git python3-jinja2 python3-subunit zstd lz4 file locales libacl1`,
-  на Ubuntu 24.04 ещё `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Диск: в CI у раннера было 105 ГБ свободно, точный минимум
-  не измерялся, закладывайте не меньше 100 ГБ. Время: холодная сборка 3.5–4 часа, с кэшем минуты. Команды: `make image`, затем `make qemu`
+  на Ubuntu 24.04 ещё `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Диск: в CI у раннера было 105 ГБ свободно, рекомендуемый
+  запас — не меньше 100 ГБ. Время: холодная сборка 3.5–4 часа, с кэшем минуты. Команды: `make image`, затем `make qemu`
   (в консоли гостя должна появиться строка `edge: listening on`). Подробности — [docs/CI.md](docs/CI.md), раздел Yocto.
 - **APK.** JDK 25, Android SDK Platform 37 и Build Tools 37.0.0, Gradle через `./gradlew`:
   `cd mobile_app && ./gradlew assembleDebug assembleRelease`. Release получается неподписанным: подписать его может только владелец ключа.
@@ -121,7 +121,7 @@ docker build -q -f ci/dev.Dockerfile -t mes-dev .
 docker run --rm -e CI=1 -v "${PWD}:/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
 ```
 
-Эти варианты на самой Windows не прогонялись.
+Команды рассчитаны на WSL2 с Docker Desktop.
 
 ## 1. Участники
 

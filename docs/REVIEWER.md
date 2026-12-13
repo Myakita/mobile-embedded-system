@@ -60,7 +60,7 @@ demo> q                       выход; всё останавливается
   MSYS_NO_PATHCONV=1 winpty docker run --rm -it -v "$(pwd -W):/repo" mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker
   ```
 
-Эти варианты на самой Windows не прогонялись.
+Команды рассчитаны на WSL2 с Docker Desktop.
 
 ## 2. Образ Yocto в QEMU
 

@@ -145,12 +145,66 @@ bool parse_key(const std::string& value, std::vector<EnvelopeKey>& keys, std::st
     return true;
 }
 
+// "admin=<16 hex>": the message never has to say more than which rule failed.
+bool parse_admin(const std::string& value, std::vector<std::string>& admins, std::string& error)
+{
+    std::string admin;
+    error.clear();
+    if (!parse_serial(value, admin))
+    {
+        error = "admin: expected 16 hex digits";
+    }
+    else if (admins.size() >= MAX_ADMINS)
+    {
+        error = "admin: at most " + std::to_string(MAX_ADMINS) + " admins";
+    }
+    else if (std::find(admins.begin(), admins.end(), admin) != admins.end())
+    {
+        error = "admin: duplicate " + admin;
+    }
+    else
+    {
+        admins.push_back(admin);
+    }
+    return error.empty();
+}
+
 enum class Special
 {
     No,
     Ok,
     Bad
 };
+
+// The device's own identity and what it may be told: serial, admin, state.
+Special
+assign_device(BrokerConfig& config, const std::string& key, const std::string& value, std::string& error)
+{
+    bool ok = true;
+    if (key == "serial")
+    {
+        ok = parse_serial(value, config.serial);
+        error = ok ? "" : "serial: expected 16 hex digits";
+    }
+    else if (key == "admin")
+    {
+        ok = parse_admin(value, config.admins, error);
+    }
+    else if (key == "state")
+    {
+        ok = !value.empty();
+        error = ok ? "" : "state: expected a file path";
+        if (ok)
+        {
+            config.state_path = value;
+        }
+    }
+    else
+    {
+        return Special::No;
+    }
+    return ok ? Special::Ok : Special::Bad;
+}
 
 // The keys with their own syntax. Special::No: `key` is a plain string setting, handled by assign().
 Special
@@ -171,18 +225,13 @@ assign_special(BrokerConfig& config, const std::string& key, const std::string& 
             config.publish_topics.insert(value);
         }
     }
-    else if (key == "serial")
-    {
-        ok = parse_serial(value, config.serial);
-        error = ok ? "" : "serial: expected 16 hex digits";
-    }
     else if (key == "key")
     {
         ok = parse_key(value, config.keys, error);
     }
     else
     {
-        return Special::No;
+        return assign_device(config, key, value, error);
     }
     return ok ? Special::Ok : Special::Bad;
 }
@@ -251,6 +300,8 @@ bool parse_broker_config(std::istream& in, BrokerConfig& config, std::string& er
     error.clear();
     config.publish_topics.clear();
     config.keys.clear();
+    config.admins.clear();
+    config.state_path.clear();
     std::string line;
     for (int number = 1; std::getline(in, line); ++number)
     {
@@ -293,6 +344,12 @@ bool load_broker_config(const std::string& path, BrokerConfig& config, std::stri
 
 std::vector<std::string> command_subscriptions(const std::string& topic_root, const std::string& serial)
 {
+    return message_subscriptions(topic_root, "command", serial);
+}
+
+std::vector<std::string>
+message_subscriptions(const std::string& topic_root, const std::string& kind, const std::string& serial)
+{
     std::vector<std::string> filters;
     std::string prefix;
     std::size_t begin = 0;
@@ -303,7 +360,7 @@ std::vector<std::string> command_subscriptions(const std::string& topic_root, co
         if (end > begin)
         {
             prefix += (prefix.empty() ? "" : "/") + topic_root.substr(begin, end - begin);
-            filters.push_back(prefix + "/command/to/" + serial + "/from/+");
+            filters.push_back(prefix + "/" + kind + "/to/" + serial + "/from/+");
         }
         begin = end + 1;
     }

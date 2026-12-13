@@ -50,3 +50,7 @@ add_executable(test_lmash_ack test_lmash_ack.cpp)
 target_link_libraries(test_lmash_ack PRIVATE edge_core PkgConfig::JSONC)
 target_compile_definitions(test_lmash_ack PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
 add_test(NAME lmash_ack COMMAND test_lmash_ack)
+
+add_executable(test_config_msg test_config_msg.cpp)
+target_link_libraries(test_config_msg PRIVATE edge_core)
+add_test(NAME config_msg COMMAND test_config_msg)

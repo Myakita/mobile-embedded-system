@@ -1,5 +1,6 @@
-// The command-reception keys of edge.conf: `serial=` and the repeatable `key=<keyId>:<profile>:<hex>`
-// (broker_config.hpp), and the subscription filters derived from topic_root. Pure functions.
+// The command-reception keys of edge.conf: `serial=` and the repeatable `key=<keyId>:<profile>:<hex>`,
+// the config-message keys `admin=` and `state=` (broker_config.hpp), and the subscription filters derived
+// from topic_root. Pure functions.
 #include "../broker_config.hpp"
 #include "ut.hpp"
 
@@ -201,6 +202,87 @@ void unknown_keys_are_still_errors()
     CHECK(!parse_line("subscribe_topic=a/b", config, error));
 }
 
+void absent_admin_and_state_leave_them_empty()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(parse(REQUIRED, config, error));
+    CHECK(config.admins.empty());
+    CHECK(config.state_path.empty());
+}
+
+void admins_are_repeatable_sixteen_hex_digits_stored_upper_case()
+{
+    BrokerConfig config;
+    std::string error;
+    const std::string lines = "admin=000000007A831204\nadmin = 0000000000000007\nadmin=00000000000000ab";
+    CHECK(parse_line(lines, config, error));
+    CHECK_EQ(config.admins.size(), std::size_t(3));
+    CHECK_EQ(config.admins[0], std::string("000000007A831204"));
+    CHECK_EQ(config.admins[1], std::string("0000000000000007"));
+    CHECK_EQ(config.admins[2], std::string("00000000000000AB"));
+}
+
+void admin_of_another_shape_is_refused()
+{
+    const char* bad[] = {
+        "", "1", "000000007A83120", "0000000007A831204", "000000007A83120G", "0x0000007A831204"};
+    for (const char* value : bad)
+    {
+        BrokerConfig config;
+        std::string error;
+        CHECK(!parse_line(std::string("admin=") + value, config, error));
+        CHECK_EQ(error, std::string("line 4: admin: expected 16 hex digits"));
+    }
+}
+
+void an_admin_can_be_listed_once()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(!parse_line("admin=0000000000000007\nadmin=0000000000000007", config, error));
+    CHECK_EQ(error, std::string("line 5: admin: duplicate 0000000000000007"));
+    CHECK(!parse_line("admin=00000000000000ab\nadmin=00000000000000AB", config, error));
+    CHECK_EQ(error, std::string("line 5: admin: duplicate 00000000000000AB"));
+}
+
+void at_most_eight_admins()
+{
+    BrokerConfig config;
+    std::string error;
+    std::string text = REQUIRED;
+    for (int n = 1; n <= 8; ++n)
+    {
+        text += "admin=" + std::string(15, '0') + std::to_string(n) + "\n";
+    }
+    CHECK(parse(text, config, error));
+    CHECK_EQ(config.admins.size(), MAX_ADMINS);
+    text += "admin=" + std::string(15, '0') + "9\n";
+    CHECK(!parse(text, config, error));
+    CHECK_EQ(error, std::string("line 12: admin: at most 8 admins"));
+}
+
+void state_is_a_non_empty_path()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(parse_line("state = /var/lib/edge/config-state.json", config, error));
+    CHECK_EQ(config.state_path, std::string("/var/lib/edge/config-state.json"));
+    CHECK(!parse_line("state=", config, error));
+    CHECK_EQ(error, std::string("line 4: state: expected a file path"));
+}
+
+void parsing_again_starts_from_no_admins_and_no_state()
+{
+    BrokerConfig config;
+    std::string error;
+    CHECK(parse_line("admin=0000000000000007\nstate=/tmp/s.json", config, error));
+    CHECK_EQ(config.admins.size(), std::size_t(1));
+    CHECK(parse(REQUIRED, config, error));
+    CHECK(config.admins.empty());
+    CHECK(config.state_path.empty());
+}
+
 void filters_cover_every_prefix_of_the_root()
 {
     const auto filters = command_subscriptions("mesh-a/7F10/21A0", "0000000019AA0221");
@@ -248,6 +330,15 @@ int main()
         {"at_most_eight_keys", at_most_eight_keys},
         {"parsing_again_starts_from_no_keys", parsing_again_starts_from_no_keys},
         {"unknown_keys_are_still_errors", unknown_keys_are_still_errors},
+        {"absent_admin_and_state_leave_them_empty", absent_admin_and_state_leave_them_empty},
+        {"admins_are_repeatable_sixteen_hex_digits_stored_upper_case",
+         admins_are_repeatable_sixteen_hex_digits_stored_upper_case},
+        {"admin_of_another_shape_is_refused", admin_of_another_shape_is_refused},
+        {"an_admin_can_be_listed_once", an_admin_can_be_listed_once},
+        {"at_most_eight_admins", at_most_eight_admins},
+        {"state_is_a_non_empty_path", state_is_a_non_empty_path},
+        {"parsing_again_starts_from_no_admins_and_no_state",
+         parsing_again_starts_from_no_admins_and_no_state},
         {"filters_cover_every_prefix_of_the_root", filters_cover_every_prefix_of_the_root},
         {"filters_of_odd_roots", filters_of_odd_roots},
         {"filters_never_cross_the_serial_or_the_wildcard_rules",

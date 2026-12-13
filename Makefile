@@ -60,6 +60,7 @@ bench: build
 	python3 ci/stand_temperature.py --edge $(BUILD_DIR)/rpi-app/edge
 	python3 ci/stand_temperature.py
 	python3 ci/stand_order.py $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_config.py $(BUILD_DIR)/rpi-app/edge
 
 # The whole stand from CI artifacts (image in QEMU, broker, emulator CLI, and the app if an Android
 # emulator is running); builds nothing. RUN=<stand.yml run id> picks a bundle. See docs/CI.md.

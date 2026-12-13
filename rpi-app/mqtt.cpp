@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <cstring>
+
 namespace
 {
 void ensure_library()
@@ -65,7 +67,11 @@ void Mqtt::on_subscribe(mosquitto*, void* self, int, int count, const int* grant
 
 void Mqtt::on_message(mosquitto*, void* self, const mosquitto_message* message)
 {
-    if (message->retain || message->payloadlen <= 0 || message->payloadlen > 1024)
+    // A retained message is a replay of an old one, wrong for a command; but a config request (K-4) is
+    // retained on purpose, so the device that was off when it was sent still gets it (the version rule
+    // makes a replay of an applied one harmless).
+    const bool replay_wanted = message->retain && std::strstr(message->topic, "/config/to/") != nullptr;
+    if ((message->retain && !replay_wanted) || message->payloadlen <= 0 || message->payloadlen > 1024)
     {
         return;
     }

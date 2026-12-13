@@ -38,3 +38,12 @@ bool protect_frame(const BrokerConfig& config,
                    const std::string& topic,
                    const uint8_t* frame,
                    std::vector<uint8_t>& payload);
+
+// Direct Wi-Fi channel (protocol/spec/direct-v1.md): `body` is one envelope of flag 0x01 (no topic, so no
+// tail), the same checks as accept_command minus the topic. Without config.keys a body is refused with
+// "plaintext not allowed"; a 54-byte body with keys is "bad frame".
+AcceptedCommand accept_direct_command(const BrokerConfig& config, const uint8_t* body, std::size_t size);
+
+// The direct-channel body for one validated LMash frame: flag 0x01 envelope, random IV, under the first key.
+// False without keys or when sealing fails.
+bool protect_direct_frame(const BrokerConfig& config, const uint8_t* frame, std::vector<uint8_t>& body);

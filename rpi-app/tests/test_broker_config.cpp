@@ -67,6 +67,160 @@ void check_errors()
     assert(!load_broker_config("/nonexistent/edge.conf", config, error));
     assert(error == "cannot open /nonexistent/edge.conf");
 }
+
+// serial and one key= are what a direct= line needs in the same file.
+const std::string DEVICE_LINES = "serial=7F1021A0C3D4E5F6\n"
+                                 "key=1:AES-128-GCM:00112233445566778899aabbccddeeff\n";
+
+void check_paths_and_direct()
+{
+    BrokerConfig config;
+    std::string error;
+    const std::string text = "host=h\ncafile=c\ntopic_root=t\n" + DEVICE_LINES +
+                             "path=a1:10.0.0.1:8883\n"
+                             "path=b2:relay.local:1883\n"
+                             "direct=192.168.4.1:7000\n";
+    assert(parse(text, config, error));
+    assert(config.paths.size() == 2);
+    assert(config.paths[0].name == "a1");
+    assert(config.paths[0].host == "10.0.0.1");
+    assert(config.paths[0].port == 8883);
+    assert(config.paths[1].name == "b2");
+    assert(config.paths[1].host == "relay.local");
+    assert(config.paths[1].port == 1883);
+    assert(config.direct_host == "192.168.4.1");
+    assert(config.direct_port == 7000);
+}
+
+// The same text parsed twice into one config: the second parse must replace, not add to, paths and direct.
+void check_parse_twice_into_one_config()
+{
+    BrokerConfig config;
+    std::string error;
+    const std::string text = "host=h\ncafile=c\ntopic_root=t\n" + DEVICE_LINES +
+                             "path=a1:10.0.0.1:8883\n"
+                             "path=b2:relay.local:1883\n"
+                             "direct=192.168.4.1:7000\n";
+    assert(parse(text, config, error));
+    assert(parse(text, config, error));
+    assert(config.paths.size() == 2);
+    assert(config.direct_host == "192.168.4.1");
+    assert(config.direct_port == 7000);
+}
+
+// The address is everything before the last ':', so an IPv6 literal keeps its own colons.
+void check_direct_ipv6_address()
+{
+    BrokerConfig config;
+    std::string error;
+    const std::string text = "host=h\ncafile=c\ntopic_root=t\n" + DEVICE_LINES + "direct=::1:7000\n";
+    assert(parse(text, config, error));
+    assert(config.direct_host == "::1");
+    assert(config.direct_port == 7000);
+}
+
+void check_path_name_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=Bad:h:1\n", config, error));
+    assert(error == "line 4: path: name must be 1-16 characters of a-z, 0-9");
+}
+
+// The empty name and the 17-character name are refused; 16 characters is the longest accepted name.
+void check_path_name_length_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=:h:1\n", config, error));
+    assert(error == "line 4: path: name must be 1-16 characters of a-z, 0-9");
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=abcdefghijklmnopq:h:1\n", config, error));
+    assert(error == "line 4: path: name must be 1-16 characters of a-z, 0-9");
+    assert(parse("host=h\ncafile=c\ntopic_root=t\npath=abcdefghijklmnop:h:1\n", config, error));
+    assert(config.paths.size() == 1);
+    assert(config.paths[0].name == "abcdefghijklmnop");
+}
+
+void check_path_duplicate_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=a:h:1\npath=a:h2:2\n", config, error));
+    assert(error == "line 5: path: duplicate name");
+}
+
+void check_path_host_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=a::1\n", config, error));
+    assert(error == "line 4: path: host must not be empty");
+}
+
+void check_path_format_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=a:h:x:1\n", config, error));
+    assert(error == "line 4: path: expected <name>:<host>:<port>");
+}
+
+void check_path_port_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=a:h:70000\n", config, error));
+    assert(error == "line 4: path: port expected 1-65535");
+}
+
+void check_path_limit_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\npath=a:h:1\npath=b:h:2\npath=c:h:3\npath=d:h:4\n"
+                  "path=e:h:5\n",
+                  config,
+                  error));
+    assert(error == "line 8: path: at most 4 paths");
+}
+
+void check_direct_address_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\ndirect=:7000\n", config, error));
+    assert(error == "line 4: direct: expected <address>:<port>, address not empty");
+}
+
+void check_direct_port_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\ndirect=h:0\n", config, error));
+    assert(error == "line 4: direct: port expected 1-65535");
+}
+
+void check_direct_needs_device_lines()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\nkey=1:AES-128-GCM:00112233445566778899aabbccddeeff\n"
+                  "direct=h:7000\n",
+                  config,
+                  error));
+    assert(error == "direct needs serial= and at least one key=");
+
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\nserial=7F1021A0C3D4E5F6\ndirect=h:7000\n", config, error));
+    assert(error == "direct needs serial= and at least one key=");
+}
+
+void check_direct_once_rule()
+{
+    BrokerConfig config;
+    std::string error;
+    assert(!parse("host=h\ncafile=c\ntopic_root=t\ndirect=h:1\ndirect=h:2\n", config, error));
+    assert(error == "line 5: direct: at most one direct= line");
+}
 } // namespace
 
 int main()
@@ -74,5 +228,19 @@ int main()
     check_full_config();
     check_defaults();
     check_errors();
+    check_paths_and_direct();
+    check_parse_twice_into_one_config();
+    check_direct_ipv6_address();
+    check_path_name_rule();
+    check_path_name_length_rule();
+    check_path_duplicate_rule();
+    check_path_host_rule();
+    check_path_format_rule();
+    check_path_port_rule();
+    check_path_limit_rule();
+    check_direct_address_rule();
+    check_direct_port_rule();
+    check_direct_needs_device_lines();
+    check_direct_once_rule();
     return 0;
 }

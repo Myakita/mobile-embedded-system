@@ -21,6 +21,12 @@ bool lmash_is_command(const uint8_t* frame);
 // destinationId (offset 29), the recipient of a COMMAND.
 uint64_t lmash_destination(const uint8_t* frame);
 
+// deviceSerial (offset 13), the sender of the frame.
+uint64_t lmash_source(const uint8_t* frame);
+
+// sequence (offset 5, 4 bytes little-endian); together with lmash_source it identifies a message for dedup.
+uint32_t lmash_sequence(const uint8_t* frame);
+
 // MQTT topic for one frame, the same scheme as the Android app's MqttTopicBuilder:
 //   <root>/<telemetry|command>/to/<destinationId %016X>/from/<deviceSerial %016X>
 // Rejects a frame of the wrong size, a version other than 1 or an unknown messageType; `error`

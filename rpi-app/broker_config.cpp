@@ -169,6 +169,82 @@ bool parse_admin(const std::string& value, std::vector<std::string>& admins, std
     return error.empty();
 }
 
+bool is_path_name(const std::string& name)
+{
+    return !name.empty() && name.size() <= 16 &&
+           std::all_of(name.begin(),
+                       name.end(),
+                       [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); });
+}
+
+// "path=<name>:<host>:<port>": the host has no ':', so exactly two ':' separate the three parts.
+bool parse_path(const std::string& value, std::vector<BrokerPath>& paths, std::string& error)
+{
+    error.clear();
+    const auto first = value.find(':');
+    const auto second = first == std::string::npos ? first : value.find(':', first + 1);
+    if (second == std::string::npos || value.find(':', second + 1) != std::string::npos)
+    {
+        error = "path: expected <name>:<host>:<port>";
+        return false;
+    }
+    BrokerPath path;
+    path.name = value.substr(0, first);
+    path.host = value.substr(first + 1, second - first - 1);
+    if (!is_path_name(path.name))
+    {
+        error = "path: name must be 1-16 characters of a-z, 0-9";
+    }
+    else if (path.host.empty())
+    {
+        error = "path: host must not be empty";
+    }
+    else if (!parse_port(value.substr(second + 1), path.port))
+    {
+        error = "path: port expected 1-65535";
+    }
+    else if (paths.size() >= MAX_PATHS)
+    {
+        error = "path: at most " + std::to_string(MAX_PATHS) + " paths";
+    }
+    else if (std::any_of(paths.begin(),
+                         paths.end(),
+                         [&path](const BrokerPath& known) { return known.name == path.name; }))
+    {
+        error = "path: duplicate name";
+    }
+    if (error.empty())
+    {
+        paths.push_back(std::move(path));
+    }
+    return error.empty();
+}
+
+// "direct=<address>:<port>": the address is everything before the last ':'. DirectServer::open takes IPv4
+// only.
+bool parse_direct(const std::string& value, BrokerConfig& config, std::string& error)
+{
+    error.clear();
+    const auto colon = value.rfind(':');
+    if (!config.direct_host.empty())
+    {
+        error = "direct: at most one direct= line";
+    }
+    else if (colon == std::string::npos || colon == 0)
+    {
+        error = "direct: expected <address>:<port>, address not empty";
+    }
+    else if (!parse_port(value.substr(colon + 1), config.direct_port))
+    {
+        error = "direct: port expected 1-65535";
+    }
+    else
+    {
+        config.direct_host = value.substr(0, colon);
+    }
+    return error.empty();
+}
+
 enum class Special
 {
     No,
@@ -228,6 +304,14 @@ assign_special(BrokerConfig& config, const std::string& key, const std::string& 
     else if (key == "key")
     {
         ok = parse_key(value, config.keys, error);
+    }
+    else if (key == "path")
+    {
+        ok = parse_path(value, config.paths, error);
+    }
+    else if (key == "direct")
+    {
+        ok = parse_direct(value, config, error);
     }
     else
     {
@@ -291,6 +375,10 @@ bool check_required(const BrokerConfig& config, std::string& error)
     {
         error = "topic_root is required";
     }
+    else if (!config.direct_host.empty() && (config.serial.empty() || config.keys.empty()))
+    {
+        error = "direct needs serial= and at least one key=";
+    }
     return error.empty();
 }
 } // namespace
@@ -302,6 +390,9 @@ bool parse_broker_config(std::istream& in, BrokerConfig& config, std::string& er
     config.keys.clear();
     config.admins.clear();
     config.state_path.clear();
+    config.paths.clear();
+    config.direct_host.clear();
+    config.direct_port = 0;
     std::string line;
     for (int number = 1; std::getline(in, line); ++number)
     {

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include <openssl/rand.h>
+
 namespace
 {
 // `reason` for a failed open: what is wrong with the key, the tag or the shape of the envelope.
@@ -65,6 +67,34 @@ bool destination_is(const uint8_t* frame, const std::string& serial)
 {
     return !serial.empty() && std::strtoull(serial.c_str(), nullptr, 16) == lmash_destination(frame);
 }
+
+// "" when the direct body opens to a valid command for this device, otherwise the reason.
+// `plain` gets the opened 54 bytes.
+std::string direct_rejection(const BrokerConfig& config,
+                             const uint8_t* body,
+                             std::size_t size,
+                             std::vector<uint8_t>& plain)
+{
+    if (config.keys.empty())
+    {
+        return "plaintext not allowed";
+    }
+    if (size != ENVELOPE_LMASH_SIZE || body[0] != ENVELOPE_FLAG_PLAIN_AAD)
+    {
+        return "bad frame";
+    }
+    const EnvelopeStatus status = envelope_open(config.keys, body, size, "", plain);
+    if (status != EnvelopeStatus::Ok)
+    {
+        return envelope_reason(status);
+    }
+    std::string error;
+    if (!lmash_check(plain.data(), plain.size(), error) || !lmash_is_command(plain.data()))
+    {
+        return "bad frame";
+    }
+    return destination_is(plain.data(), config.serial) ? "" : "wrong destination serial";
+}
 } // namespace
 
 AcceptedCommand
@@ -109,4 +139,31 @@ bool protect_frame(const BrokerConfig& config,
     }
     const std::string tail = envelope_topic_tail(topic);
     return !tail.empty() && envelope_seal_random(config.keys.front(), frame, LMASH_V1_SIZE, tail, payload);
+}
+
+AcceptedCommand accept_direct_command(const BrokerConfig& config, const uint8_t* body, std::size_t size)
+{
+    AcceptedCommand result;
+    std::vector<uint8_t> plain;
+    result.reason = direct_rejection(config, body, size, plain);
+    if (result.reason.empty())
+    {
+        std::copy(plain.begin(), plain.end(), result.frame.begin());
+        result.ok = true;
+    }
+    return result;
+}
+
+bool protect_direct_frame(const BrokerConfig& config, const uint8_t* frame, std::vector<uint8_t>& body)
+{
+    if (config.keys.empty())
+    {
+        return false;
+    }
+    uint8_t iv[ENVELOPE_IV_SIZE] {};
+    if (RAND_bytes(iv, sizeof iv) != 1)
+    {
+        return false;
+    }
+    return envelope_seal(config.keys.front(), ENVELOPE_FLAG_PLAIN_AAD, iv, frame, LMASH_V1_SIZE, "", body);
 }

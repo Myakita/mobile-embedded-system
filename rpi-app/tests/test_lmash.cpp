@@ -42,6 +42,24 @@ void check_command_topic_and_slashes()
     assert(topic == "mesh-a/7F10/command/to/000000007A831204/from/0000000019AA0221");
 }
 
+// Expected values written out from the bytes of the frame, not computed with the code's offsets:
+// bytes 5..8 are d7 01 00 00 (sequence, little-endian), bytes 13..20 are 21 02 aa 19 00 00 00 00
+// (deviceSerial).
+void check_source_and_sequence()
+{
+    const auto frame = from_hex(TELEMETRY_HEX);
+    assert(lmash_source(frame.data()) == 0x19AA0221ull);
+    assert(lmash_sequence(frame.data()) == 471u);
+}
+
+// The command frame: bytes 5..8 are 66 00 00 00 (sequence 102), the source is the same device serial.
+void check_command_source_and_sequence()
+{
+    const auto frame = from_hex(COMMAND_HEX);
+    assert(lmash_source(frame.data()) == 0x19AA0221ull);
+    assert(lmash_sequence(frame.data()) == 102u);
+}
+
 void check_rejects_bad_frames()
 {
     std::string topic = "untouched";
@@ -69,6 +87,8 @@ int main()
 {
     check_telemetry_topic();
     check_command_topic_and_slashes();
+    check_source_and_sequence();
+    check_command_source_and_sequence();
     check_rejects_bad_frames();
     return 0;
 }

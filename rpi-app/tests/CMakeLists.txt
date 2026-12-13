@@ -1,3 +1,6 @@
+# These tests check with assert(): a Release build (-DNDEBUG) would turn every one of them into a no-op.
+add_compile_options(-UNDEBUG)
+
 add_executable(test_telemetry test_telemetry.cpp)
 target_link_libraries(test_telemetry PRIVATE edge_core)
 add_test(NAME telemetry COMMAND test_telemetry)
@@ -31,6 +34,24 @@ add_executable(test_uart_framing test_uart_framing.cpp)
 target_link_libraries(test_uart_framing PRIVATE edge_core PkgConfig::JSONC)
 target_compile_definitions(test_uart_framing PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
 add_test(NAME uart_framing COMMAND test_uart_framing)
+
+add_executable(test_ip_paths test_ip_paths.cpp)
+target_link_libraries(test_ip_paths PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_ip_paths PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME ip_paths COMMAND test_ip_paths)
+
+add_executable(test_direct_framing test_direct_framing.cpp)
+target_link_libraries(test_direct_framing PRIVATE edge_core PkgConfig::JSONC)
+target_compile_definitions(test_direct_framing PRIVATE PROTOCOL_VECTORS_DIR="${PROJECT_SOURCE_DIR}/protocol/vectors")
+add_test(NAME direct_framing COMMAND test_direct_framing)
+
+add_executable(test_direct_server test_direct_server.cpp)
+target_link_libraries(test_direct_server PRIVATE edge_core)
+add_test(NAME direct_server COMMAND test_direct_server)
+
+add_executable(test_dedup test_dedup.cpp)
+target_link_libraries(test_dedup PRIVATE edge_core)
+add_test(NAME dedup COMMAND test_dedup)
 
 add_executable(test_envelope test_envelope.cpp)
 target_link_libraries(test_envelope PRIVATE edge_core PkgConfig::JSONC)

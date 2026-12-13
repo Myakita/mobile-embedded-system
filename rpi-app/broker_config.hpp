@@ -14,6 +14,17 @@ constexpr std::size_t MAX_ENVELOPE_KEYS = 8;
 // How many `admin=` lines edge accepts.
 constexpr std::size_t MAX_ADMINS = 8;
 
+// How many `path=` lines edge accepts.
+constexpr std::size_t MAX_PATHS = 4;
+
+// One extra broker from `path=<name>:<host>:<port>`.
+struct BrokerPath
+{
+    std::string name;
+    std::string host;
+    uint16_t port {0};
+};
+
 // Where and how edge reaches the MQTT broker. The same key=value file is generated once for the
 // whole stand (emulator/stand/lib.sh), so broker parameters have a single source.
 struct BrokerConfig
@@ -39,6 +50,11 @@ struct BrokerConfig
     std::vector<std::string> admins;
     // Where the applied config version and the config are kept (`state=<path>`). Empty: kept in memory only.
     std::string state_path;
+    // Extra brokers (`path=<name>:<host>:<port>`, repeatable, file order, at most MAX_PATHS). Empty: none.
+    std::vector<BrokerPath> paths;
+    // Direct link (`direct=<address>:<port>`, at most one). Empty host: off. Needs serial= and a key=.
+    std::string direct_host;
+    uint16_t direct_port {0};
 };
 
 // One "key=value" per line; blank lines and lines starting with '#' are skipped, the value is
@@ -47,6 +63,9 @@ struct BrokerConfig
 // serial is exactly 16 hex digits; key is <decimal keyId>:<AES-128-GCM|AES-256-GCM|ChaCha20-Poly1305>:<hex>
 // with 16 (AES-128) or 32 bytes of key, keyIds unique; errors never repeat the key material.
 // admin is exactly 16 hex digits, at most MAX_ADMINS, no duplicates; state is a non-empty path.
+// path is <name>:<host>:<port>: name is 1-16 chars of [a-z0-9], unique; host is non-empty and has no ':';
+// port 1-65535; at most MAX_PATHS. direct is <address>:<port> (address before the last ':', non-empty,
+// port 1-65535), at most one, and only with serial= and at least one key=. Errors never repeat the value.
 bool parse_broker_config(std::istream& in, BrokerConfig& config, std::string& error);
 
 bool load_broker_config(const std::string& path, BrokerConfig& config, std::string& error);

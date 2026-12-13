@@ -40,6 +40,7 @@ void Mqtt::on_connect(mosquitto* mosq, void* self, int rc)
         std::lock_guard<std::mutex> lock(mqtt->mutex_);
         mqtt->connack_seen_ = true;
         mqtt->connack_rc_ = rc;
+        mqtt->connected_ = rc == 0;
     }
     if (rc == 0)
     {
@@ -53,6 +54,8 @@ void Mqtt::on_connect(mosquitto* mosq, void* self, int rc)
     }
     mqtt->changed_.notify_all();
 }
+
+void Mqtt::on_disconnect(mosquitto*, void* self, int) { static_cast<Mqtt*>(self)->connected_ = false; }
 
 void Mqtt::on_subscribe(mosquitto*, void* self, int, int count, const int* granted_qos)
 {
@@ -145,6 +148,36 @@ void Mqtt::on_log(mosquitto*, void* self, int level, const char* text)
     mqtt->last_log_ = text;
 }
 
+void Mqtt::set_callbacks()
+{
+    mosquitto_connect_callback_set(mosq_, on_connect);
+    mosquitto_disconnect_callback_set(mosq_, on_disconnect);
+    mosquitto_publish_callback_set(mosq_, on_publish);
+    mosquitto_log_callback_set(mosq_, on_log);
+    mosquitto_message_callback_set(mosq_, on_message);
+    mosquitto_subscribe_callback_set(mosq_, on_subscribe);
+    mosquitto_reconnect_delay_set(mosq_, 1, 5, false);
+}
+
+// TLS, login, the asynchronous connect and the network thread; returns the first libmosquitto error.
+int Mqtt::start_connection(const BrokerConfig& config)
+{
+    int rc = mosquitto_tls_set(mosq_, config.cafile.c_str(), nullptr, nullptr, nullptr, nullptr);
+    if (rc == MOSQ_ERR_SUCCESS && !config.user.empty())
+    {
+        rc = mosquitto_username_pw_set(mosq_, config.user.c_str(), config.password.c_str());
+    }
+    if (rc == MOSQ_ERR_SUCCESS)
+    {
+        rc = mosquitto_connect_async(mosq_, config.host.c_str(), config.port, KEEPALIVE_SECONDS);
+    }
+    if (rc == MOSQ_ERR_SUCCESS)
+    {
+        rc = mosquitto_loop_start(mosq_);
+    }
+    return rc;
+}
+
 bool Mqtt::open(const BrokerConfig& config,
                 std::chrono::milliseconds timeout,
                 const std::string& receive_topic)
@@ -176,26 +209,9 @@ bool Mqtt::open(const BrokerConfig& config,
         last_error_ = "mosquitto_new failed";
         return false;
     }
-    mosquitto_connect_callback_set(mosq_, on_connect);
-    mosquitto_publish_callback_set(mosq_, on_publish);
-    mosquitto_log_callback_set(mosq_, on_log);
-    mosquitto_message_callback_set(mosq_, on_message);
-    mosquitto_subscribe_callback_set(mosq_, on_subscribe);
-    mosquitto_reconnect_delay_set(mosq_, 1, 5, false);
+    set_callbacks();
 
-    int rc = mosquitto_tls_set(mosq_, config.cafile.c_str(), nullptr, nullptr, nullptr, nullptr);
-    if (rc == MOSQ_ERR_SUCCESS && !config.user.empty())
-    {
-        rc = mosquitto_username_pw_set(mosq_, config.user.c_str(), config.password.c_str());
-    }
-    if (rc == MOSQ_ERR_SUCCESS)
-    {
-        rc = mosquitto_connect_async(mosq_, config.host.c_str(), config.port, KEEPALIVE_SECONDS);
-    }
-    if (rc == MOSQ_ERR_SUCCESS)
-    {
-        rc = mosquitto_loop_start(mosq_);
-    }
+    const int rc = start_connection(config);
     if (rc != MOSQ_ERR_SUCCESS)
     {
         last_error_ = std::string("setup: ") + mosquitto_strerror(rc);
@@ -266,6 +282,7 @@ bool Mqtt::publish(const std::string& topic,
 
 void Mqtt::close()
 {
+    connected_ = false;
     if (mosq_ == nullptr)
     {
         return;

@@ -1,6 +1,7 @@
 // What edge does to a frame between the broker and the UART (link.hpp): accept_command opens a command
 // that came down, protect_frame seals what goes up. The command is protocol/vectors/command-return-v1.json
 // (addressed to serial 000000007A831204) sealed under the key of aead-aad-v1.json. Pure functions.
+#include "../envelope.hpp"
 #include "../link.hpp"
 #include "test_util.hpp"
 #include "ut.hpp"
@@ -242,6 +243,162 @@ void a_topic_without_a_tail_cannot_be_sealed_for()
     // without keys the topic does not matter
     CHECK(protect_frame(config_with_key(false), "mesh-a/command", frame.data(), payload));
 }
+
+// Direct channel: the body is a flag 0x01 envelope with no topic, so the tail is empty.
+Bytes direct_seal(const BrokerConfig& config, const Bytes& frame)
+{
+    return seal(config, frame, "", ENVELOPE_FLAG_PLAIN_AAD);
+}
+
+AcceptedCommand accept_direct(const BrokerConfig& config, const Bytes& body)
+{
+    return accept_direct_command(config, body.data(), body.size());
+}
+
+void direct_command_round_trips()
+{
+    const BrokerConfig config = config_with_key();
+    const Bytes frame = from_hex(COMMAND_HEX);
+    Bytes body;
+    CHECK(protect_direct_frame(config, frame.data(), body));
+    CHECK_EQ(body.size(), std::size_t(92));
+    CHECK_EQ(int(body[0]), 1);
+    // flag 0x01 means an empty AAD: the body opens with an empty tail ...
+    Bytes plain;
+    CHECK(envelope_open(config.keys, body.data(), body.size(), "", plain) == EnvelopeStatus::Ok);
+    CHECK(plain == frame);
+    // ... and read as a flag 0x03 envelope (AAD = prefix) the same bytes do not open
+    Bytes as_topic = body;
+    as_topic[0] = ENVELOPE_FLAG_TOPIC_AAD;
+    CHECK(envelope_open(config.keys, as_topic.data(), as_topic.size(), "", plain) != EnvelopeStatus::Ok);
+    const AcceptedCommand command = accept_direct(config, body);
+    CHECK(command.ok);
+    CHECK(Bytes(command.frame.begin(), command.frame.end()) == frame);
+}
+
+void direct_foreign_key_with_same_id_is_a_bad_tag()
+{
+    const BrokerConfig config = config_with_key();
+    const Bytes body = direct_seal(config, from_hex(COMMAND_HEX));
+    BrokerConfig other = config;
+    other.keys.front().key = from_hex("ffffffffffffffffffffffffffffffff");
+    CHECK_EQ(accept_direct(other, body).reason, std::string("bad tag"));
+}
+
+void direct_unknown_key_id_is_a_bad_key()
+{
+    const BrokerConfig config = config_with_key();
+    Bytes body = direct_seal(config, from_hex(COMMAND_HEX));
+    body[1] = 2;
+    CHECK_EQ(accept_direct(config, body).reason, std::string("bad key"));
+}
+
+void direct_flipped_last_byte_is_a_bad_tag()
+{
+    const BrokerConfig config = config_with_key();
+    Bytes body = direct_seal(config, from_hex(COMMAND_HEX));
+    body.back() ^= 1;
+    CHECK_EQ(accept_direct(config, body).reason, std::string("bad tag"));
+}
+
+void direct_plain_54_bytes_with_keys_is_a_bad_frame()
+{
+    const BrokerConfig config = config_with_key();
+    CHECK_EQ(accept_direct(config, from_hex(COMMAND_HEX)).reason, std::string("bad frame"));
+}
+
+void direct_flag_three_envelope_is_a_bad_frame()
+{
+    const BrokerConfig config = config_with_key();
+    const Bytes body = seal(config, from_hex(COMMAND_HEX), command_topic(), ENVELOPE_FLAG_TOPIC_AAD);
+    CHECK_EQ(accept_direct(config, body).reason, std::string("bad frame"));
+}
+
+void direct_command_for_another_serial_is_refused()
+{
+    const BrokerConfig config = config_with_key();
+    BrokerConfig other_serial = config;
+    other_serial.serial = "000000007A831205";
+    CHECK_EQ(accept_direct(other_serial, direct_seal(config, from_hex(COMMAND_HEX))).reason,
+             std::string("wrong destination serial"));
+}
+
+void direct_without_keys_is_plaintext_not_allowed()
+{
+    const BrokerConfig config = config_with_key(false);
+    CHECK_EQ(accept_direct(config, from_hex(COMMAND_HEX)).reason, std::string("plaintext not allowed"));
+}
+
+void direct_telemetry_is_a_bad_frame()
+{
+    const BrokerConfig config = config_with_key();
+    Bytes telemetry = from_hex(COMMAND_HEX);
+    telemetry[1] = 0;
+    CHECK_EQ(accept_direct(config, direct_seal(config, telemetry)).reason, std::string("bad frame"));
+}
+
+void direct_version_two_is_a_bad_frame()
+{
+    const BrokerConfig config = config_with_key();
+    Bytes version_two = from_hex(COMMAND_HEX);
+    version_two[0] = 2;
+    CHECK_EQ(accept_direct(config, direct_seal(config, version_two)).reason, std::string("bad frame"));
+}
+
+// Sealed and well formed, but the frame names another device: the rejection is the destination check.
+void direct_frame_addressed_elsewhere_is_wrong_destination()
+{
+    const BrokerConfig config = config_with_key();
+    Bytes elsewhere = from_hex(COMMAND_HEX);
+    elsewhere[29] ^= 1;
+    CHECK_EQ(accept_direct(config, direct_seal(config, elsewhere)).reason,
+             std::string("wrong destination serial"));
+}
+
+void direct_protect_without_keys_fails()
+{
+    Bytes body;
+    const Bytes frame = from_hex(COMMAND_HEX);
+    CHECK(!protect_direct_frame(config_with_key(false), frame.data(), body));
+    CHECK(body.empty());
+}
+
+void direct_protect_seals_with_the_first_key()
+{
+    BrokerConfig config = config_with_key();
+    EnvelopeKey second;
+    second.id = 77;
+    second.profile = EnvelopeProfile::ChaCha20Poly1305;
+    second.key = from_hex(std::string(KEY_HEX) + KEY_HEX);
+    config.keys.push_back(second);
+    const Bytes frame = from_hex(COMMAND_HEX);
+    Bytes body;
+    CHECK(protect_direct_frame(config, frame.data(), body));
+    // keyId: 8 bytes little-endian at offset 1 (envelope.hpp); the first key has id 1
+    CHECK_EQ(int(body[1]), 1);
+    CHECK(Bytes(body.begin() + 2, body.begin() + 9) == Bytes(7, uint8_t(0)));
+    BrokerConfig only_second = config;
+    only_second.keys.erase(only_second.keys.begin());
+    CHECK_EQ(accept_direct(only_second, body).reason, std::string("bad key"));
+}
+
+void direct_protect_draws_a_fresh_iv()
+{
+    const BrokerConfig config = config_with_key();
+    const Bytes frame = from_hex(COMMAND_HEX);
+    Bytes first;
+    Bytes second;
+    CHECK(protect_direct_frame(config, frame.data(), first));
+    CHECK(protect_direct_frame(config, frame.data(), second));
+    const auto iv_of = [](const Bytes& body)
+    {
+        return Bytes(body.begin() + ENVELOPE_PREFIX_SIZE,
+                     body.begin() + ENVELOPE_PREFIX_SIZE + ENVELOPE_IV_SIZE);
+    };
+    CHECK(iv_of(first) != iv_of(second));
+    CHECK(accept_direct(config, first).ok);
+    CHECK(accept_direct(config, second).ok);
+}
 } // namespace
 
 int main()
@@ -263,6 +420,21 @@ int main()
         {"sealed_frames_open_with_the_same_key_and_topic", sealed_frames_open_with_the_same_key_and_topic},
         {"first_key_seals_and_every_key_opens", first_key_seals_and_every_key_opens},
         {"a_topic_without_a_tail_cannot_be_sealed_for", a_topic_without_a_tail_cannot_be_sealed_for},
+        {"direct_command_round_trips", direct_command_round_trips},
+        {"direct_foreign_key_with_same_id_is_a_bad_tag", direct_foreign_key_with_same_id_is_a_bad_tag},
+        {"direct_unknown_key_id_is_a_bad_key", direct_unknown_key_id_is_a_bad_key},
+        {"direct_flipped_last_byte_is_a_bad_tag", direct_flipped_last_byte_is_a_bad_tag},
+        {"direct_plain_54_bytes_with_keys_is_a_bad_frame", direct_plain_54_bytes_with_keys_is_a_bad_frame},
+        {"direct_flag_three_envelope_is_a_bad_frame", direct_flag_three_envelope_is_a_bad_frame},
+        {"direct_command_for_another_serial_is_refused", direct_command_for_another_serial_is_refused},
+        {"direct_without_keys_is_plaintext_not_allowed", direct_without_keys_is_plaintext_not_allowed},
+        {"direct_telemetry_is_a_bad_frame", direct_telemetry_is_a_bad_frame},
+        {"direct_version_two_is_a_bad_frame", direct_version_two_is_a_bad_frame},
+        {"direct_frame_addressed_elsewhere_is_wrong_destination",
+         direct_frame_addressed_elsewhere_is_wrong_destination},
+        {"direct_protect_without_keys_fails", direct_protect_without_keys_fails},
+        {"direct_protect_seals_with_the_first_key", direct_protect_seals_with_the_first_key},
+        {"direct_protect_draws_a_fresh_iv", direct_protect_draws_a_fresh_iv},
     };
     return ut::run(cases);
 }

@@ -7,7 +7,10 @@
 #include "bench_position.hpp"
 #include "bench_temperature.hpp"
 #include "broker_config.hpp"
+#include "broker_link.hpp"
 #include "config_msg.hpp"
+#include "dedup.hpp"
+#include "direct_server.hpp"
 #include "interface/can.hpp"
 #include "interface/uart.hpp"
 #include "link.hpp"
@@ -117,27 +120,16 @@ public:
             std::fprintf(stderr, "edge: %s\n", error.c_str());
             return false;
         }
-        const std::vector<std::string> commands = command_filters();
+        std::vector<std::string> filters = command_filters();
         const std::vector<std::string> configs = config_filters();
-        std::vector<std::string> filters = commands;
         filters.insert(filters.end(), configs.begin(), configs.end());
         if (takes_commands())
         {
             start_config();
         }
-        if (!mqtt_.open(config_, std::chrono::seconds(10), filters))
+        if (!open_broker(filters) || !open_direct())
         {
-            std::fprintf(stderr, "edge: cannot connect to broker: %s\n", mqtt_.last_error().c_str());
             return false;
-        }
-        std::printf("edge: connected to %s:%u\n", config_.host.c_str(), static_cast<unsigned>(config_.port));
-        if (!commands.empty())
-        {
-            std::printf("edge: taking commands for %s on %zu topic filters\n",
-                        config_.serial.c_str(),
-                        commands.size());
-            std::printf(
-                "edge: taking config for %s on %zu topic filters\n", config_.serial.c_str(), configs.size());
         }
         if (!uart_.open(options.uart_device, 115200))
         {
@@ -155,12 +147,12 @@ public:
     bool is_open() const { return uart_.is_open(); }
     int fd() const { return uart_.fd(); }
     bool takes_commands() const { return !config_.serial.empty(); }
-    int command_fd() const { return mqtt_.wake_fd(); }
+    int command_fd() const { return link_.wake_fd(); }
 
     // Call when command_fd() is readable: every queued command is checked and, if accepted, written.
     bool pump_commands()
     {
-        while (const auto message = mqtt_.next_message())
+        while (const auto message = link_.next_message())
         {
             deliver(*message);
         }
@@ -196,7 +188,82 @@ public:
         return true;
     }
 
+    // The direct channel's descriptors, added to the poll array of the run loop.
+    void add_fds(std::vector<pollfd>& fds) const
+    {
+        if (direct_.is_open())
+        {
+            direct_.append_fds(fds);
+        }
+    }
+
+    // Call with the poll array after poll(): accepts direct clients and reads their bodies.
+    void service(const pollfd* fds, std::size_t count)
+    {
+        if (direct_.is_open())
+        {
+            direct_.service(
+                fds, count, [this](const std::vector<uint8_t>& body) { return direct_body(body); });
+        }
+    }
+
+    // Call once per poll round: retries the broker session and moves its path when it is down.
+    void tick() { link_.tick(std::chrono::steady_clock::now()); }
+
 private:
+    // Connects to the broker. When it cannot be reached and a direct channel is configured, the edge goes on
+    // with the direct channel only and keeps retrying the broker in tick(); otherwise it fails.
+    bool open_broker(const std::vector<std::string>& filters)
+    {
+        if (link_.open(config_, std::chrono::seconds(10), filters))
+        {
+            std::printf(
+                "edge: connected to %s:%u\n", link_.host().c_str(), static_cast<unsigned>(link_.port()));
+            const std::size_t commands = command_filters().size();
+            if (commands > 0)
+            {
+                std::printf(
+                    "edge: taking commands for %s on %zu topic filters\n", config_.serial.c_str(), commands);
+                std::printf("edge: taking config for %s on %zu topic filters\n",
+                            config_.serial.c_str(),
+                            config_filters().size());
+            }
+            return true;
+        }
+        if (config_.direct_port == 0)
+        {
+            std::fprintf(stderr, "edge: cannot connect to broker: %s\n", link_.last_error().c_str());
+            return false;
+        }
+        std::fprintf(
+            stderr, "edge: broker not reachable: %s; direct channel only\n", link_.last_error().c_str());
+        link_.keep_retrying();
+        return true;
+    }
+
+    // Opens the direct channel's listener; direct_port 0 in the config means there is no direct channel.
+    bool open_direct()
+    {
+        if (config_.direct_port == 0)
+        {
+            return true;
+        }
+        if (!direct_.open(config_.direct_host, config_.direct_port))
+        {
+            std::fprintf(stderr,
+                         "edge: cannot listen on %s:%u: %s\n",
+                         config_.direct_host.c_str(),
+                         static_cast<unsigned>(config_.direct_port),
+                         direct_.last_error().c_str());
+            return false;
+        }
+        std::printf("edge: direct listening on %s:%u\n",
+                    config_.direct_host.c_str(),
+                    static_cast<unsigned>(config_.direct_port));
+        std::fflush(stdout);
+        return true;
+    }
+
     std::vector<std::string> command_filters() const
     {
         return config_.serial.empty() ? std::vector<std::string> {}
@@ -267,9 +334,9 @@ private:
         {
             std::fprintf(stderr, "edge: config reply not sent: the request names no client\n");
         }
-        else if (!mqtt_.publish(topic, data, outcome.reply->size(), 1))
+        else if (!link_.publish(topic, data, outcome.reply->size(), 1))
         {
-            std::fprintf(stderr, "edge: config reply not sent: %s\n", mqtt_.last_error().c_str());
+            std::fprintf(stderr, "edge: config reply not sent: %s\n", link_.last_error().c_str());
         }
     }
 
@@ -287,7 +354,23 @@ private:
             std::fprintf(stderr, "edge: dropped command: %s\n", command.reason.c_str());
             return;
         }
-        const auto framed = uart_frame_encode(command.frame.data());
+        if (!seen_.insert(lmash_source(command.frame.data()), lmash_sequence(command.frame.data())))
+        {
+            std::fprintf(stderr, "edge: dropped command: duplicate\n");
+            return;
+        }
+        if (write_command(command.frame.data()))
+        {
+            std::printf("edge: command to uart %zu bytes\n", LMASH_V1_SIZE);
+            std::fflush(stdout);
+        }
+    }
+
+    // Writes one LMash frame to the UART in a K-1 frame. False when the UART takes nothing; the reason is
+    // logged.
+    bool write_command(const uint8_t* frame)
+    {
+        const auto framed = uart_frame_encode(frame);
         std::size_t written = 0;
         while (written < framed.size())
         {
@@ -295,12 +378,34 @@ private:
             if (count == 0)
             {
                 std::fprintf(stderr, "edge: command not written to uart: %s\n", uart_.last_error().c_str());
-                return;
+                return false;
             }
             written += count;
         }
-        std::printf("edge: command to uart %zu bytes\n", LMASH_V1_SIZE);
-        std::fflush(stdout);
+        return true;
+    }
+
+    // One body from the direct channel (direct-v1.md), checked like a broker command and deduplicated against
+    // the broker's copies. False closes the client that sent it; a failed UART write does not.
+    bool direct_body(const std::vector<uint8_t>& body)
+    {
+        const AcceptedCommand command = accept_direct_command(config_, body.data(), body.size());
+        if (!command.ok)
+        {
+            std::fprintf(stderr, "edge: dropped direct command: %s\n", command.reason.c_str());
+            return false;
+        }
+        if (!seen_.insert(lmash_source(command.frame.data()), lmash_sequence(command.frame.data())))
+        {
+            std::fprintf(stderr, "edge: dropped direct command: duplicate\n");
+            return true;
+        }
+        if (write_command(command.frame.data()))
+        {
+            std::printf("edge: direct command to uart %zu bytes\n", LMASH_V1_SIZE);
+            std::fflush(stdout);
+        }
+        return true;
     }
 
     void forward(const uint8_t* frame)
@@ -317,6 +422,15 @@ private:
         }
         else
         {
+            if (direct_.is_open())
+            {
+                std::vector<uint8_t> body;
+                if (protect_direct_frame(config_, frame, body) && direct_.broadcast(body) > 0)
+                {
+                    std::printf("edge: direct sent %zu bytes\n", LMASH_V1_SIZE);
+                    std::fflush(stdout);
+                }
+            }
             publish(topic, frame);
         }
     }
@@ -328,9 +442,9 @@ private:
         {
             std::fprintf(stderr, "edge: dropped frame: cannot seal it for %s\n", topic.c_str());
         }
-        else if (!mqtt_.publish(topic, payload.data(), payload.size(), lmash_qos(frame)))
+        else if (!link_.publish(topic, payload.data(), payload.size(), lmash_qos(frame)))
         {
-            std::fprintf(stderr, "edge: publish failed: %s\n", mqtt_.last_error().c_str());
+            std::fprintf(stderr, "edge: publish failed: %s\n", link_.last_error().c_str());
         }
         else
         {
@@ -341,7 +455,9 @@ private:
     }
 
     UART uart_;
-    Mqtt mqtt_;
+    BrokerLink link_;
+    DirectServer direct_;
+    SeenMessages seen_;
     BrokerConfig config_;
     UartDeframer deframer_;
     ConfigState config_state_;
@@ -356,7 +472,8 @@ struct Source
     std::function<bool()> handle;
 };
 
-int run(CAN& can, UartForwarder& forwarder)
+// The descriptors that are open this round: CAN, the UART, and the broker's wake fd when it is open.
+std::vector<Source> collect_sources(CAN& can, UartForwarder& forwarder)
 {
     std::vector<Source> sources;
     if (can.is_open())
@@ -366,19 +483,31 @@ int run(CAN& can, UartForwarder& forwarder)
     if (forwarder.is_open())
     {
         sources.push_back({forwarder.fd(), [&forwarder] { return forwarder.pump(); }});
-        if (forwarder.takes_commands())
+        if (forwarder.takes_commands() && forwarder.command_fd() >= 0)
         {
             sources.push_back({forwarder.command_fd(), [&forwarder] { return forwarder.pump_commands(); }});
         }
     }
-    std::vector<pollfd> fds;
-    for (const Source& source : sources)
-    {
-        fds.push_back({source.fd, POLLIN, 0});
-    }
+    return sources;
+}
+
+int run(CAN& can, UartForwarder& forwarder)
+{
     for (;;)
     {
-        if (poll(fds.data(), static_cast<nfds_t>(fds.size()), -1) < 0)
+        // Rebuilt every round: the broker's wake fd and the direct clients come and go.
+        const std::vector<Source> sources = collect_sources(can, forwarder);
+        std::vector<pollfd> fds;
+        for (const Source& source : sources)
+        {
+            fds.push_back({source.fd, POLLIN, 0});
+        }
+        if (forwarder.is_open())
+        {
+            forwarder.add_fds(fds);
+        }
+        // The timeout lets tick() run when nothing arrives; a return of 0 is not an error.
+        if (poll(fds.data(), static_cast<nfds_t>(fds.size()), 1000) < 0)
         {
             if (errno == EINTR)
             {
@@ -393,6 +522,11 @@ int run(CAN& can, UartForwarder& forwarder)
             {
                 return 1;
             }
+        }
+        if (forwarder.is_open())
+        {
+            forwarder.service(fds.data(), fds.size());
+            forwarder.tick();
         }
     }
 }

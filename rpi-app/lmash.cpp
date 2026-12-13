@@ -10,8 +10,19 @@ constexpr std::size_t VERSION_AT = 0;
 constexpr std::size_t MESSAGE_TYPE_AT = 1;
 constexpr std::size_t FLAGS_AT = 3;
 constexpr uint8_t ACK_FLAG = 0x40;
+constexpr std::size_t SEQUENCE_AT = 5;
 constexpr std::size_t DEVICE_SERIAL_AT = 13;
 constexpr std::size_t DESTINATION_AT = 29;
+
+uint32_t read_u32_le(const uint8_t* data)
+{
+    uint32_t value = 0;
+    for (int i = 3; i >= 0; --i)
+    {
+        value = (value << 8) | data[i];
+    }
+    return value;
+}
 
 uint64_t read_u64_le(const uint8_t* data)
 {
@@ -74,6 +85,10 @@ bool lmash_check(const uint8_t* frame, std::size_t size, std::string& error)
 bool lmash_is_command(const uint8_t* frame) { return frame[MESSAGE_TYPE_AT] == 1; }
 
 uint64_t lmash_destination(const uint8_t* frame) { return read_u64_le(frame + DESTINATION_AT); }
+
+uint64_t lmash_source(const uint8_t* frame) { return read_u64_le(frame + DEVICE_SERIAL_AT); }
+
+uint32_t lmash_sequence(const uint8_t* frame) { return read_u32_le(frame + SEQUENCE_AT); }
 
 bool lmash_topic(
     const std::string& root, const uint8_t* frame, std::size_t size, std::string& topic, std::string& error)

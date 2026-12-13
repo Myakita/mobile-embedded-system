@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -65,17 +66,24 @@ public:
     int wake_fd() const noexcept { return wake_[0]; }
 
     bool is_open() const noexcept { return mosq_ != nullptr; }
+    // True from the broker's CONNACK with code 0 until the session drops or close() is called.
+    bool connected() const noexcept { return connected_; }
     const std::string& last_error() const noexcept { return last_error_; }
 
 private:
     static void on_connect(mosquitto* mosq, void* self, int rc);
+    static void on_disconnect(mosquitto*, void* self, int rc);
     static void on_publish(mosquitto* mosq, void* self, int mid);
     static void on_log(mosquitto* mosq, void* self, int level, const char* text);
     static void on_message(mosquitto*, void* self, const mosquitto_message* message);
     static void on_subscribe(mosquitto*, void* self, int mid, int count, const int* granted_qos);
 
+    void set_callbacks();
+    int start_connection(const BrokerConfig& config);
+
     mosquitto* mosq_ {nullptr};
     std::string last_error_;
+    std::atomic<bool> connected_ {false};
 
     std::mutex mutex_;
     std::condition_variable changed_;

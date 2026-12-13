@@ -29,12 +29,13 @@ sys.path[:0] = [str(HERE), str(REPO / "emulator")]
 
 import cli
 import lmash_v1
+import sequence_store
 import shell
 import stand
 
 BUNDLE = REPO / "build" / "stand-bundle"
 MOCK = REPO / "emulator" / "mocks" / "telemetry-v1.json"
-FIRST_SEQUENCE = 1000
+SEQUENCE_STATE = REPO / "build" / "demo" / "sequence.state"
 READY = "edge: reading frames from"
 BROKER, EDGE, APP = "брокер", "edge", "приложение"
 
@@ -43,6 +44,7 @@ HELP = """Команды:
   b                       битый кадр (версия 2): edge должен его отбросить, брокер промолчать
   n [N]                   серия из N кадров (по умолчанию 5)
   s                       что сейчас запущено
+  i                       команда ci/accept_inject.py для этого стенда (кадр с известными значениями, Р-06)
   h                       эта подсказка          q   выход (всё остановится)"""
 
 
@@ -131,7 +133,7 @@ class Demo:
         self.uart_path = ""
         self.events: list = []
         self.sent: set = set()
-        self.sequence = FIRST_SEQUENCE
+        self.sequence_store = sequence_store.SequenceStore(os.environ.get("MES_SEQUENCE_STATE") or SEQUENCE_STATE)
         self.seen: dict = {}
 
     def master(self) -> int:
@@ -234,11 +236,12 @@ def report(demo: Demo, want_broker: int, patience: float) -> None:
         demo.seen[name] = len(lines)
 
 
-def make_frame(demo: Demo, overrides: dict) -> bytes:
+def make_frame(demo: Demo, overrides: dict) -> tuple[bytes, int]:
+    """(wire, sequence): the number comes from the state file, so it goes on across restarts."""
     base = json.loads(MOCK.read_text(encoding="utf-8"))["fields"]
-    wire = lmash_v1.from_json({**base, "sequence": demo.sequence, **overrides})
-    demo.sequence += 1
-    return wire
+    seq = demo.sequence_store.next()
+    wire = lmash_v1.from_json({**base, "sequence": seq, **overrides})
+    return wire, seq
 
 
 def publish(demo: Demo, wire: bytes) -> None:
@@ -277,15 +280,15 @@ def parse_overrides(args: str) -> dict:
 
 def cmd_telemetry(demo: Demo, args: str) -> None:
     overrides = parse_overrides(args)
-    wire = make_frame(demo, overrides)
+    wire, seq = make_frame(demo, overrides)
     changed = "".join(f" {key}={value}" for key, value in overrides.items())
-    print(f"-> телеметрия seq={demo.sequence - 1}{changed}")
+    print(f"-> телеметрия seq={seq}{changed}")
     deliver(demo, wire)
     report(demo, 1, 8)
 
 
 def cmd_bad(demo: Demo, _args: str) -> None:
-    wire = make_frame(demo, {})
+    wire, _ = make_frame(demo, {})
     print("-> битый кадр: версия протокола 2")
     deliver(demo, b"\x02" + wire[1:])
     if demo.edge == "broker":
@@ -297,7 +300,7 @@ def cmd_burst(demo: Demo, args: str) -> None:
     count = int(args) if args.strip().isdigit() else 5
     print(f"-> серия из {count} кадров")
     for _ in range(count):
-        deliver(demo, make_frame(demo, {}))
+        deliver(demo, make_frame(demo, {})[0])
         time.sleep(0.2)
     report(demo, count, 10 + count)
 
@@ -309,7 +312,27 @@ def cmd_status(demo: Demo, _args: str) -> None:
           f"приложение: {'да' if demo.android else 'нет'}")
 
 
-HANDLERS = {"t": cmd_telemetry, "b": cmd_bad, "n": cmd_burst, "s": cmd_status}
+def inject_command(demo: Demo) -> str | None:
+    """The accept_inject.py line that puts a known frame on THIS demo's broker, or None without the app's files.
+    The broker has ACL and no anonymous login, and the work dir is deleted on exit, so the demo is the one that knows the paths."""
+    app_dir = getattr(demo.broker, "app_dir", None)
+    if demo.android is None or app_dir is None:
+        return None
+    return (f"python3 ci/accept_inject.py good --user 1002 --provision {app_dir / stand.PROVISION_FILE} --ca {app_dir / 'ca.crt'} "
+            f"--mqtt-user {demo.env['EDGE_USER']} --mqtt-password {demo.env['EDGE_PASS']}")
+
+
+def cmd_inject(demo: Demo, _args: str) -> None:
+    command = inject_command(demo)
+    if command is None:
+        print("  нет приложения: файлов для инъекции нет (нужен запущенный эмулятор Android)")
+        return
+    print("  В другом окне терминала, из корня репозитория (каждый запуск — новый sequence по умолчанию):")
+    print(f"  {command}")
+    print("  Другой вид кадра — вместо `good` одно из: wrong-key, bad-tag, check-in-response.")
+
+
+HANDLERS = {"t": cmd_telemetry, "b": cmd_bad, "n": cmd_burst, "s": cmd_status, "i": cmd_inject}
 
 
 def menu(demo: Demo) -> int:

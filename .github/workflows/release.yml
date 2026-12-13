@@ -124,9 +124,10 @@ jobs:
       - name: Download the previous release
         run: |
           mkdir -p build/rollback
-          for f in bzImage rootfs.ext4.zst app-debug.apk revisions.txt image-revisions.txt SHA256SUMS; do
-            gh release download "${{ steps.previous.outputs.tag }}" -p "$f" -D build/rollback
-          done
+          # Every asset, not a fixed list: that tag's SHA256SUMS covers whatever its own release.yml
+          # published (v1.0.0 added app-release.apk), and fullstand.sh checks the sums of all of them.
+          # A fixed list made this job fail on v1.0.0's checksums before a single scenario ran.
+          gh release download "${{ steps.previous.outputs.tag }}" -D build/rollback
 
       - name: Install stand dependencies
         timeout-minutes: 15

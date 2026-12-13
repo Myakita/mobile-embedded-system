@@ -268,6 +268,11 @@ void bad_values_and_keys_are_invalid_and_apply_nothing()
 
 void values_on_the_edge_of_their_range_are_applied()
 {
+    std::string four_byte_letters;
+    for (int i = 0; i < 8; ++i)
+    {
+        four_byte_letters += "\xF0\x9F\x98\x80";
+    }
     std::string two_byte_letters;
     for (int i = 0; i < 16; ++i)
     {
@@ -283,6 +288,7 @@ void values_on_the_edge_of_their_range_are_applied()
         {"\"txPwr\":14", "\"txPwr\":-3"},
         {"\"ssid\":\"mesh-a\"", "\"ssid\":\"" + std::string(32, 'x') + "\""},
         {"\"ssid\":\"mesh-a\"", "\"ssid\":\"" + two_byte_letters + "\""},
+        {"\"ssid\":\"mesh-a\"", "\"ssid\":\"" + four_byte_letters + "\""},
         {"\"apn\":\"\"", "\"apn\":\"" + std::string(64, 'x') + "\""},
         {"\"root\":\"mesh-a\"", "\"root\":\"" + std::string(128, 'x') + "\""},
     };

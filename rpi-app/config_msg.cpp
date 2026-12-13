@@ -68,6 +68,50 @@ bool valid_utf8(const std::string& text)
     return true;
 }
 
+void append_u_escape(std::string& out, unsigned unit)
+{
+    char buffer[16];
+    std::snprintf(buffer, sizeof buffer, "\\u%04x", unit & 0xFFFFu);
+    out += buffer;
+}
+
+// Valid UTF-8 text with every non-ASCII character written as \uXXXX (a surrogate pair above U+FFFF). json-c
+// 0.18 on x86 rejects any byte >= 0x80 inside a string in strict mode (it compares a signed char), so the
+// parser is only ever given ASCII; the decoded strings are the same bytes as in the message.
+std::string ascii_escaped(const std::string& text)
+{
+    std::string out;
+    for (std::size_t index = 0; index < text.size();)
+    {
+        const std::size_t length = utf8_length(text, index);
+        const auto lead = static_cast<unsigned char>(text[index]);
+        if (length == 1)
+        {
+            out += text[index];
+        }
+        else
+        {
+            unsigned code = lead & (0xFFu >> (length + 1));
+            for (std::size_t offset = 1; offset < length; ++offset)
+            {
+                code = (code << 6) | (static_cast<unsigned char>(text[index + offset]) & 0x3Fu);
+            }
+            if (code >= 0x10000)
+            {
+                code -= 0x10000;
+                append_u_escape(out, 0xD800 + (code >> 10));
+                append_u_escape(out, 0xDC00 + (code & 0x3FF));
+            }
+            else
+            {
+                append_u_escape(out, code);
+            }
+        }
+        index += length;
+    }
+    return out;
+}
+
 std::string hex16(uint64_t value)
 {
     char buffer[17];
@@ -239,7 +283,7 @@ bool parse_request(const std::string& raw, Json& root, uint32_t& version, std::s
         why = "message over 1024 bytes";
         return false;
     }
-    root = valid_utf8(raw) ? parse_json(raw) : no_json();
+    root = valid_utf8(raw) ? parse_json(ascii_escaped(raw)) : no_json();
     if (!is_type(root.get(), json_type_object))
     {
         why = "not a JSON object in UTF-8";

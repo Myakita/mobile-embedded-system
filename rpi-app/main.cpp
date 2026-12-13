@@ -231,19 +231,21 @@ private:
         std::printf("edge: config state version %u\n", static_cast<unsigned>(config_state_.applied_version));
     }
 
+    bool save_config(uint32_t version, const std::string& config_json) const
+    {
+        return config_.state_path.empty() || save_config_state(config_.state_path, version, config_json);
+    }
+
     // K-4 (config_msg.hpp): the body is plain JSON, also when key= is set. Replies go to the sender at
     // <prefix>/config/to/<client>/from/<device> with QoS 1.
     void handle_config_message(const MqttMessage& message)
     {
-        const ConfigOutcome outcome =
-            handle_config(device_serial_,
-                          admin_numbers_,
-                          config_state_,
-                          message.payload,
-                          [this](uint32_t version, const std::string& config_json) {
-                              return config_.state_path.empty() ||
-                                     save_config_state(config_.state_path, version, config_json);
-                          });
+        const ConfigOutcome outcome = handle_config(device_serial_,
+                                                    admin_numbers_,
+                                                    config_state_,
+                                                    message.payload,
+                                                    [this](uint32_t version, const std::string& json)
+                                                    { return save_config(version, json); });
         if (!outcome.reply)
         {
             std::printf("edge: config ignored\n");

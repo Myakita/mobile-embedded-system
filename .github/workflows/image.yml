@@ -97,12 +97,21 @@ jobs:
           bash yocto/build.sh
           echo "build_seconds=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
 
-      # Yocto only ever adds to sstate: every recipe change leaves the old objects behind, and the
-      # cache (9.2 GB at #18) sits just under the repo's 10 GB quota. build/yocto is fresh each run,
-      # so its stamps list exactly what this build used; drop the rest. Only after a successful
-      # build: a failed one has partial stamps and would lose objects the next run still needs.
+      # Yocto only ever adds to sstate: every recipe change leaves the old objects behind. Pruning
+      # to this build's stamps (build/yocto is fresh each run) drops them, but only a build that ran
+      # most tasks writes stamps for everything the next one may need. A warm run restores tasks
+      # from sstate and leaves fewer stamps, so pruning after it deletes objects a later recipe
+      # change still needs: measured on 2026-12-13, a no-op warm run shrank the cache 5.07 -> 2.73
+      # GB and the next one matched only 73% of sstate (1424 of 1928). So prune only when the
+      # sstate is close to the repo's 10 GB cache quota (7 GiB, uncompressed ~ as saved), and only
+      # after a successful build: a failed one has partial stamps.
       - name: Prune sstate to this build
         run: |
+          kb=$(du -sk .yocto-cache/sstate | cut -f1)
+          if [ "$kb" -lt $((7 * 1024 * 1024)) ]; then
+            echo "sstate is $((kb / 1024 / 1024)) GiB, under 7 GiB: not pruned"
+            exit 0
+          fi
           python3 poky/scripts/sstate-cache-management.py --cache-dir=.yocto-cache/sstate \
             --stamps-dir=build/yocto/tmp/stamps --remove-orphans --yes -j "$(nproc)"
 

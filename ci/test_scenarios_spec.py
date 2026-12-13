@@ -59,10 +59,11 @@ def first_event_problem(scenario):
 
 class RealScenarios(unittest.TestCase):
     def test_scenarios_exist(self):
-        """UT-CI-156 каталог tests/e2e | найдены сценарии телеметрии, ошибочной версии и QoS команд | успешный"""
+        """UT-CI-156 каталог tests/e2e | найдены шесть сценариев: телеметрия (E2E-01), ошибочная версия (E2E-02), QoS команд (E2E-03), неизвестный messageType (E2E-04), обрывок кадра с ресинхронизацией (E2E-05), ответ устройства на CHECK_IN с флагом 0x80 (E2E-06) | успешный"""
         self.assertEqual([p.name for p in scenario_files()], [
             "E2E-01-telemetry.json", "E2E-02-bad-version.json", "E2E-03-command-qos.json",
             "E2E-04-unknown-message-type.json", "E2E-05-short-frame-resync.json",
+            "E2E-06-check-in-response.json",
         ])
 
     def test_names_follow_id_pattern(self):
@@ -171,6 +172,20 @@ class RealScenarios(unittest.TestCase):
         self.assertEqual([line.split()[-1] for line in lines], [cli.payload(sends[0]).hex(), cli.payload(sends[2]).hex()])
         self.assertEqual(stand.expected_app_lines(scenario), ["[1001], seq=471", "[1001], seq=472"])
         self.assertIn("edge: uart: dropped BAD_CRC, resyncing", [e.get("text") for e in scenario["events"]])
+
+    def test_e2e_06_check_in_response(self):
+        """UT-CI-206 E2E-06-check-in-response.json | один uart.send, 54 байта, flags=0x80 (без 0x40); expected_lines даёт одну строку с QoS 0; wireHex равен protocol/vectors/telemetry-check-in-response-v1.json | успешный"""
+        scenario = cli.load_json(str(E2E_DIR / "E2E-06-check-in-response.json"))
+        sends = [e for e in scenario["events"] if e["action"] == "uart.send"]
+        self.assertEqual(len(sends), 1)
+        frame = cli.payload(sends[0])
+        self.assertEqual(len(frame), 54)
+        self.assertEqual(frame[3], 0x80)
+        self.assertFalse(frame[3] & 0x40)
+        lines = stand.expected_lines(scenario, "mesh-a/7F10/21A0")
+        self.assertEqual(lines, [f"mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 0 {frame.hex()}"])
+        vector = json.loads((REPO / "protocol" / "vectors" / "telemetry-check-in-response-v1.json").read_text(encoding="utf-8"))
+        self.assertEqual(sends[0]["message"]["wireHex"], vector["wireHex"])
 
     def test_wirehex_matches_encoded_fields(self):
         """UT-CI-168 message.wireHex и message.fields в каждом сценарии | байты по fields (lmash_v1.from_json) равны bytes.fromhex(wireHex), длина 54 | успешный"""

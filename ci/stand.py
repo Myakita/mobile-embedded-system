@@ -36,6 +36,7 @@ import cli  # noqa: E402  (needs the path above)
 import framing  # noqa: E402
 
 PACKAGE = "com.example.mobile_embedded_system"
+ANDROID_LAUNCHES = 3
 LOG_TAG = "MqttTransport"
 PROVISION_FILE = "provision.properties"
 SUBSCRIBER_ID = "stand-sub"
@@ -164,10 +165,20 @@ class Android:
         self.adb("push", str(broker.app_dir / "ca.crt"), f"{self.files}/ca.crt")
         # Read by the debug build's StandProvisioner (enrolment); a build without it ignores the file.
         self.adb("push", str(broker.app_dir / PROVISION_FILE), f"{self.files}/{PROVISION_FILE}")
-        self.adb("logcat", "-c")
-        self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         subscription = f"{broker.env['TOPIC_ROOT']}/#"
-        wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), 90, "the app to subscribe")
+        # The app does not retry a first connect that fails. Right after the emulator boots its network can
+        # still be down (stand.yml run 49110086415: ENETUNREACH to 10.0.2.2, then nothing for 90 s), so a launch
+        # that has not subscribed in 30 s is repeated, up to three times.
+        for attempt in range(ANDROID_LAUNCHES):
+            self.adb("logcat", "-c")
+            self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+            try:
+                wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), 30, "the app to subscribe")
+                return
+            except StandError:
+                if attempt == ANDROID_LAUNCHES - 1:
+                    raise
+                self.adb("shell", "am", "force-stop", PACKAGE)
 
     def stored_lines(self) -> list:
         return [line.split("Телеметрия сохранена от бойца ", 1)[1].strip()

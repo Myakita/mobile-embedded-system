@@ -121,12 +121,24 @@ jobs:
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30"; Acquire::https::Timeout "30";' |
             sudo tee /etc/apt/apt.conf.d/99ci-retries >/dev/null
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients openssl qemu-system-x86 zstd
+          sudo apt-get install -y --no-install-recommends mosquitto mosquitto-clients openssl qemu-system-x86 zstd python3-pip python3-cryptography
 
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      # The order path and the restart (R-15) against the image itself: the guest keeps /etc/edge/state.json
+      # on its own rootfs copy between the two boots.
+      - name: Order and restart against the image
+        timeout-minutes: 30
+        env:
+          EDGE: qemu
+          IMAGE_DIR: ${{ github.workspace }}/build/yocto-image
+        run: |
+          python3 -m pip install --break-system-packages -q -r ci/requirements-bench.txt
+          python3 ci/stand_order.py
+          python3 ci/stand_restart.py
 
       # One line: the action runs a script line by line.
       - name: Scenarios against the image and the app
@@ -173,6 +185,18 @@ jobs:
             build/stand/*/logcat.txt
             build/stand/*/app.png
           if-no-files-found: warn
+
+      # A separate artifact: more paths under build/ in stand-report would move its root up to build/, and
+      # release.yml reads report/junit.xml.
+      - name: Upload order and restart logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stand-order-restart-logs
+          path: |
+            build/stand-order/**/*.log
+            build/stand-restart/**/*.log
+          if-no-files-found: ignore
 
       - name: Upload bundle
         if: always()

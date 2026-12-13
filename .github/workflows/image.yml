@@ -21,6 +21,12 @@ on:
       - "tests/e2e/**"
       - "ci/stand.py"
       - "ci/stand-edge.sh"
+      - "ci/stand_order.py"
+      - "ci/stand_restart.py"
+      - "ci/stand_config.py"
+      - "tests/orders/**"
+      - "emulator/envelope_v1.py"
+      - "emulator/sequence_store.py"
       - ".github/workflows/image.yml"
   schedule:
     # Mon + Thu 04:00 UTC (Monday an hour after full.yml). Not weekly: GitHub evicts a cache unused

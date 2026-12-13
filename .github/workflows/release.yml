@@ -6,7 +6,8 @@ name: release
 #   gate      ci.yml and full.yml are green on this very commit (full.yml runs on a `full-N` tag pushed
 #             to it), or there is no release at all.
 #   release   publishes a prerelease: the bundle, the image manifest of the image.yml run, junit.xml.
-#   rollback  boots the previous v* Release with the scenarios of ITS OWN tag (AC-12.4): the UART
+#   rollback  boots the previous v* Release (for a tag without "-": the last one that is not a prerelease;
+#             for an -rc tag: the newest v* release of any kind) with the scenarios of ITS OWN tag (AC-12.4): the UART
 #             wire format may change between releases (1.0.0 added the K-1 frame), so new scenarios
 #             against an old image prove nothing. Green -> a tag without "-" (v1.0.0, not v1.0.0-rc1)
 #             leaves prerelease (without taking "Latest" from thermometer-v*).
@@ -110,8 +111,11 @@ jobs:
       - name: Find the previous v* release
         id: previous
         run: |
-          previous=$(gh release list --exclude-drafts --limit 50 --json tagName,createdAt \
-            --jq "[.[] | select(.tagName | startswith(\"v\")) | select(.tagName != \"$GITHUB_REF_NAME\")] | sort_by(.createdAt) | reverse | .[0].tagName // empty")
+          # A tag without "-" is a final release: its rollback target is the last final one, not an -rc.
+          kind='true'
+          case "$GITHUB_REF_NAME" in *-*) ;; *) kind='(.isPrerelease | not)' ;; esac
+          previous=$(gh release list --exclude-drafts --limit 50 --json tagName,createdAt,isPrerelease \
+            --jq "[.[] | select(.tagName | startswith(\"v\")) | select(.tagName != \"$GITHUB_REF_NAME\") | select($kind)] | sort_by(.createdAt) | reverse | .[0].tagName // empty")
           [ -n "$previous" ] || { echo "::error::no earlier v* release to roll back to"; exit 1; }
           echo "previous v* release: $previous" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "tag=$previous" >> "$GITHUB_OUTPUT"

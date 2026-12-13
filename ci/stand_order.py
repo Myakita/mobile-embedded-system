@@ -89,7 +89,10 @@ def negative_orders(root: str, serial: str, sender: int, keys: dict, order: byte
 
 
 def log_lines(path: Path) -> list:
-    return [line.strip() for line in path.read_text(errors="replace").splitlines()]
+    """Lines of the log; in the guest the console prompt can sit in front of edge's text on the same line
+    ("qemux86-64 login: edge: dropped command: bad key"), so a line is cut to start at "edge: "."""
+    lines = [line.strip() for line in path.read_text(errors="replace").splitlines()]
+    return [line[line.index("edge: "):] if "edge: " in line else line for line in lines]
 
 
 def check_log(lines: list, negatives: list) -> None:

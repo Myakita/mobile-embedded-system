@@ -1,110 +1,127 @@
 # Система мониторинга и управления распределённой телеметрической сетью
 
-> Запустить проверки или поднять тестовый стенд: [§15.1](#151-cicd-и-тестовый-стенд-быстрый-старт) или `make help`. Для проверяющего — [`docs/REVIEWER.md`](docs/REVIEWER.md).
+Учебный проект (группа `РИС-23-1б`). Бойцы носят устройство с датчиками температуры, пульса, давления и GNSS/IMU; оно
+передаёт кадры по каналам связи, а командир на Android-приложении видит их на карте и отправляет команды.
 
-## Запуск
+- **edge** (`rpi-app/`, C++) — сервис на Linux-образе (Yocto): принимает кадры LMash v1 по UART и CAN и публикует их в MQTT
+  (TLS, права доступа по ролям). Приказы принимает в обратную сторону и пишет их в UART.
+- **Эмулятор** (`emulator/`, Python) — виртуальная периферия и сценарии проверок; настоящего Raspberry Pi в проекте нет.
+- **Android-приложение** (`mobile_app/`, Java) — карта, карточки бойцов, команды, шифрование данных на телефоне.
+- **Протокол** (`protocol/`) — спецификация кадров и тестовые векторы.
+- **Стенд и CI** (`ci/`, `tests/e2e/`, `.github/workflows/`) — образ в QEMU, брокер, приложение на эмуляторе Android.
 
-Текущий выпуск — [v1.0.0](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.0.0): эмулятор
-устройства, edge в образе Yocto, брокер MQTT с TLS и Android-приложение. Что в него вошло и чего в нём нет —
-[`docs/releases/v1.0.0.md`](docs/releases/v1.0.0.md). Команды ниже проверены на Mac (Apple silicon) и Linux.
+Репозиторий основной, `mobile_app` и `protocol` подключены подмодулями (клонировать с `--recurse-submodules`).
 
-**1. Рабочая копия на теге выпуска.** Образ и сценарии должны быть из одного выпуска: с 1.0.0 кадры по UART
-идут в рамке К-1, и образ v0.9 их не понимает.
+**Статус.** Стабильный выпуск — [v1.0.0](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.0.0). Кандидат
+[v1.1.0-rc1](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.1.0-rc1) (роли, приказы с подтверждением, удалённое
+стирание, конфигурация устройств) — **не принят**: ручная приёмка не пройдена, прогон не независим
+([журнал](docs/acceptance/2026-12-13-v1.1.0-rc1.md), [что вошло](docs/releases/v1.1.0-rc1.md)).
+
+**Куда смотреть дальше**
+
+| Нужно | Документ |
+|---|---|
+| проверить, что требования выполнены | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) |
+| поднять стенд и убедиться, что он работает (для проверяющего) | [docs/REVIEWER.md](docs/REVIEWER.md) |
+| описание системы целиком (предметная область, LoRa, MQTT, иерархия, шифрование) | разделы 3–18 этого файла |
+| тесты и критерии прохождения | [docs/TESTING.md](docs/TESTING.md) |
+| устройство CI, образа и выпуска | [docs/CI.md](docs/CI.md) |
+| безопасность и модель угроз | [docs/SECURITY.md](docs/SECURITY.md) |
+| демонстрация стенда вживую | [docs/DEMO.md](docs/DEMO.md) |
+
+## Быстрый старт
+
+Нужен только Docker. Собирает edge, гоняет тесты и сценарии E2E-01…05 в контейнере `ubuntu:24.04` и поднимает демо.
 
 ```bash
-git clone --recurse-submodules --branch v1.0.0 https://github.com/Myakita/mobile-embedded-system.git
+git clone --recurse-submodules https://github.com/Myakita/mobile-embedded-system.git
 cd mobile-embedded-system
+make docker-check     # сборка, тесты, проверки стиля, сценарии E2E
+make docker-demo      # t — кадр, b — битый кадр, n 5 — серия, q — выход
 ```
 
-**2. Без QEMU и Android: только Docker.** Собирает edge, гоняет тесты и сценарии E2E-01…05 внутри `ubuntu:24.04`
-(на Mac это единственный способ собрать edge).
+`make help` показывает остальные команды. Весь стенд (образ в QEMU, брокер, приложение) — раздел 15.1.
 
-```bash
-make docker-check
-make docker-demo
-```
+## Релизная сборка
 
-В демо: `t` — кадр телеметрии, `b` — битый кадр (edge его отбрасывает), `n 5` — серия, `q` — выход.
+Выпуск — это GitHub Release с файлами: образ (`bzImage`, `rootfs.ext4.zst`), `app-debug.apk`, подписанный `app-release.apk`,
+`revisions.txt`, `image-revisions.txt`, `SHA256SUMS`, `junit.xml`, `image.manifest`. Выпускает его CI, а не ручная сборка: образ и
+стенд проверяются на одном и том же коммите, подпись приложения делается ключом проекта, которого нет в репозитории.
 
-**Windows.** Тот же шаг 2, но через WSL2: сборка и сценарии рассчитаны на Linux, а `bash`-скрипты и `Makefile`
-с окончаниями строк CRLF в контейнере не запускаются (`bad interpreter`, `missing separator`).
+### Как выпустить
 
-1. Включите WSL2 и поставьте Docker Desktop с галочкой *Settings → Resources → WSL integration* для вашего дистрибутива.
-2. Клонируйте внутри WSL, в `~/`, а не в `/mnt/c/...`: через границу файловых систем bind-mount в Docker в разы
-   медленнее, а права и регистр имён ведут себя иначе. Дальше все команды (`make docker-check`, `make docker-demo`)
-   запускаются из терминала WSL так же, как на Linux.
-3. Клон, сделанный до появления `.gitattributes` (он задаёт LF для всех файлов, кроме `*.bat`), уже лежит с CRLF
-   и сам не исправится. Проще всего клонировать заново. Если клон нужно сохранить, перепроверьте файлы; это **стирает незакоммиченные правки**:
+1. Подмодули в порядке `protocol` → `mobile_app` (дождаться его Android CI) → корень: указатель в корне должен
+   ссылаться на коммит, уже лежащий в `main` подмодуля. В корне должен быть зелёный `ci.yml` на выбираемом коммите.
+2. Собрать образ и прогнать стенд на этом коммите. `stand.yml` стартует сам после зелёного `image.yml`:
 
    ```bash
-   git rm -r --cached . && git reset --hard
-   git submodule foreach --recursive 'git rm -r --cached . && git reset --hard'
+   gh workflow run image.yml --ref main
+   gh run list --workflow stand.yml --limit 3
    ```
 
-   `make guard` (проверка `line-endings`) покажет, какие файлы остались с CRLF.
+3. Проверить ядро и устройства на Linux-раннере: тег `full-N` на тот же коммит (`full.yml`, `devices` и `stand`):
 
-Если WSL2 использовать нельзя, `make` заменяют две команды Docker (взяты из цели `docker-check` в `Makefile`):
+   ```bash
+   git tag full-N <sha> && git push origin full-N
+   ```
+
+4. Поставить тег выпуска на **тот же коммит**. `release.yml` проверит, что `ci` и `full` зелёные на нём, опубликует prerelease из
+   `stand-bundle` и прогонит откат на прошлый `v*` его же сценариями. Тег без `-` после зелёного отката выходит из prerelease:
+
+   ```bash
+   git tag v1.1.0-rc1 <sha> && git push origin v1.1.0-rc1
+   ```
+
+   Текст выпуска берётся из `docs/releases/<тег>.md`. Тег `v1.1.0` без `-rc` ставят только после ручной приёмки
+   ([docs/acceptance/README.md](docs/acceptance/README.md)).
+
+Тег ставится только на коммит, на котором прошли `image` и `stand`: коммит после них требует нового `image`.
+Нужны права на push тегов и `gh auth login`. Для подписанного APK в репозитории GitHub заданы секреты `MES_KEYSTORE_B64`,
+`MES_KEYSTORE_PASSWORD`, `MES_KEY_ALIAS`, `MES_KEY_PASSWORD` и переменная `MES_APK_CERT_SHA256`; без них релиз выходит
+без `app-release.apk`.
+
+### Что нужно на каждой системе
+
+| Что делаем | Linux (Ubuntu 24.04) | macOS (Apple silicon) | Windows |
+|---|---|---|---|
+| собрать edge и прогнать тесты, `make check` | нативно | в Docker: `make docker-check` | в WSL2 с Docker Desktop (на самой Windows не прогонялось) |
+| сценарии E2E, демо | `make e2e`, `make demo` | `make docker-check`, `make docker-demo`, `make demo` | через WSL2 |
+| стенд из файлов выпуска, `make fullstand` | да, с KVM быстрее | да, QEMU без KVM, ~7 с на сценарий | не проверялось |
+| собрать образ Yocto, `make image` | **да, единственная система**: x86_64, часы сборки | нет | нет |
+| собрать APK | JDK 25, Android SDK | то же (проверено) | то же, не проверялось |
+| подписанный `app-release.apk` | только CI | только CI | только CI |
+
+Для каждой части нужно:
+
+- **edge и тесты (Linux).** `apt install git make cmake g++ pkg-config meson ninja-build libmosquitto-dev libjson-c-dev libssl-dev python3 python3-pip python3-yaml python3-cryptography openssl mosquitto mosquitto-clients`,
+  затем `sudo bash ci/install-libgpiod-v2.sh` (в Ubuntu 24.04 libgpiod версии 1.6, нужна 2.x),
+  `pip install -r ci/requirements-bench.txt`; для `make guard` ещё `pip install lizard clang-format==21.1.6`.
+  На Mac и Windows всё это уже внутри `ci/dev.Dockerfile`, нужен только Docker.
+- **стенд и демо.** `qemu-system-x86_64`, `mosquitto`, `zstd`, `openssl`, `gh`. Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd openssl gh`;
+  Mac: `brew install qemu mosquitto zstd gh`. Приложение на стенде — запущенный эмулятор Android (`adb devices` показывает `emulator-…`).
+- **образ Yocto (только Linux x86_64).** Ubuntu 24.04, не root, `pip install kas==5.5`, пакеты
+  `gawk wget git diffstat unzip texinfo gcc build-essential chrpath socat cpio python3-pip python3-pexpect xz-utils debianutils iputils-ping python3-git python3-jinja2 python3-subunit zstd lz4 file locales libacl1`,
+  на Ubuntu 24.04 ещё `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Диск: в CI у раннера было 105 ГБ свободно, точный минимум
+  не измерялся, закладывайте не меньше 100 ГБ. Время: холодная сборка 3.5–4 часа, с кэшем минуты. Команды: `make image`, затем `make qemu`
+  (в консоли гостя должна появиться строка `edge: listening on`). Подробности — [docs/CI.md](docs/CI.md), раздел Yocto.
+- **APK.** JDK 25, Android SDK Platform 37 и Build Tools 37.0.0, Gradle через `./gradlew`:
+  `cd mobile_app && ./gradlew assembleDebug assembleRelease`. Release получается неподписанным: подписать его может только владелец ключа.
+
+### Windows
+
+Сборка и сценарии рассчитаны на Linux, поэтому на Windows нужен WSL2. Включите WSL2, поставьте Docker Desktop с галочкой
+*Settings → Resources → WSL integration* и клонируйте **внутри WSL**, в `~/`, а не в `/mnt/c/...`: через границу файловых систем
+Docker работает в разы медленнее. Дальше `make docker-check` и `make docker-demo` запускаются из терминала WSL как на Linux.
+`.gitattributes` задаёт LF; клон, сделанный до его появления, лежит с CRLF (`bad interpreter`, `missing separator`), его проще склонировать заново.
+`make guard` (проверка `line-endings`) покажет оставшиеся файлы с CRLF. Если WSL2 использовать нельзя, `make` заменяют две команды Docker
+(взяты из цели `docker-check` в `Makefile`):
 
 ```powershell
 docker build -q -f ci/dev.Dockerfile -t mes-dev .
 docker run --rm -e CI=1 -v "${PWD}:/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
 ```
 
-В Git Bash то же самое, но Git Bash переписывает пути, которые начинаются с `/`, поэтому нужны `MSYS_NO_PATHCONV=1`
-и путь Windows через `pwd -W`; для интерактивных запусков (демо, `-it`) добавьте `winpty`:
-
-```bash
-MSYS_NO_PATHCONV=1 docker run --rm -e CI=1 -v "$(pwd -W):/repo" mes-dev make check e2e demo-check bench BUILD_DIR=build/docker
-MSYS_NO_PATHCONV=1 winpty docker run --rm -it -v "$(pwd -W):/repo" mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker
-```
-
-Windows-варианты на самой Windows не прогонялись; через WSL2 команды те же, что на Linux.
-
-**3. Весь стенд из файлов выпуска: образ в QEMU + брокер + эмулятор.** Нужны QEMU, `mosquitto`, `zstd`, `openssl`
-(Mac: `brew install qemu mosquitto zstd gh`; Linux: `apt install qemu-system-x86 mosquitto mosquitto-clients zstd openssl gh`).
-
-```bash
-gh release download v1.0.0 -D build/stand-bundle -p bzImage -p rootfs.ext4.zst -p 'app-*.apk' -p '*revisions.txt' -p SHA256SUMS
-BUNDLE=build/stand-bundle ANDROID=skip make fullstand
-```
-
-Без `gh` те же файлы можно скачать со страницы выпуска в `build/stand-bundle/`. `make fullstand` сверяет
-`SHA256SUMS`, загружает образ и прогоняет сценарии; итог — `PASS` по каждому и `build/stand/junit.xml`. На Mac
-без KVM один сценарий идёт ~6 с. Чтобы стенд остался поднятым и кадры можно было слать руками, вместо
-`make fullstand` запустите `make demo` (берёт образ из того же `build/stand-bundle/`, [`docs/DEMO.md`](docs/DEMO.md)).
-
-**4. С Android-приложением.** Запустите эмулятор Android (`adb devices` показывает `emulator-…`) и уберите
-`ANDROID=skip`: стенд сам поставит `app-debug.apk`, направит его на свой брокер и проверит по logcat, что каждый
-кадр сохранён (`Телеметрия сохранена от бойца [1001], seq=471`). На телефон ставится подписанная сборка:
-
-```bash
-adb install build/stand-bundle/app-release.apk
-```
-
-Сертификат подписи — SHA-256 `9419f1b37efd58a24064eabe08c4008eed1c3feec1d9a93b8a8a0c52caaafb07`
-(`apksigner verify --print-certs app-release.apk`).
-
-> **Ограничение 1.0.0: телефон к стенду не подключается.** Настоящие кадры от эмулятора устройства приложение
-> получает только на эмуляторе Android, которому стенд сам кладёт `broker.properties` и сертификат. Брокер стенда
-> слушает только `127.0.0.1`, поэтому с телефона он недоступен. На телефоне без этих файлов приложение работает так:
->
->   Приложение закрыто, пока не подтверждён владелец телефона (блокировка экрана обязательна) и пока нет
->   подключения к сети: код от командира и секрет (см. [`docs/SECURITY.md`](docs/SECURITY.md));
-> - после подключения стартует в режиме **имитатора** («СВЯЗЬ: ИМИТАТОР»). Бойцы на карте и их показатели генерируются
->   в самом приложении, в сеть ничего не уходит; у стрелка 1002 намеренно завышен пульс, поэтому тревога
->   «ТАХИКАРДИЯ» висит постоянно;
-> - нажатие на статус связи включает MQTT только на брокер из подключения (`ssl://`, свой CA). Публичного брокера
->   в приложении нет; без доступного брокера счётчики на экране «Сеть» остаются нулевыми;
-> - команды (CHECK_IN и другие) отправляются только по MQTT или прямому Wi-Fi. В режиме имитатора или без связи
->   приложение показывает «ОШИБКА ОТПРАВКИ CHECK_IN»: это ожидаемо, а не сбой;
-> - период отправки в настройках устройства принимается от 5 до 300 секунд, меньшее значение даёт
->   «ОШИБКА ВВОДА ПАРАМЕТРОВ».
->
-> Чтобы подключить телефон, брокер должен слушать адрес ноутбука в локальной сети, а у приложения должен появиться
-> способ задать адрес брокера и CA без `adb`. Это задача следующих выпусков.
-
-**5. Собрать образ самому** (только Linux, часы на холодную сборку): `make image`, затем `make qemu`; в консоли
-гостя должна появиться строка `edge: listening on`. Подробности — [`docs/CI.md`](docs/CI.md), раздел Yocto.
+Эти варианты на самой Windows не прогонялись.
 
 ## 1. Участники
 

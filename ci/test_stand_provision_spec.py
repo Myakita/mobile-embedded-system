@@ -165,11 +165,11 @@ class StandWiring(unittest.TestCase):
             self.assertEqual((app / "ca.crt").read_text(), "CA")
 
     def test_android_start_pushes_provision_before_the_second_launch_and_keeps_the_subscribe_wait(self):
-        """Android.start на фейковом adb | провижининг запушен вместе с broker.properties и ca.crt до logcat -c и второго запуска; ждём прежнюю строку подписки | успешный"""
+        """Android.start на фейковом adb | провижининг запушен вместе с broker.properties и ca.crt до logcat -c и второго запуска; перед запуском ждём сеть, после него строку подписки | успешный"""
         calls = []
         android = stand.Android(Path("app.apk"), Path("."))
         app_dir = Path("/tmp/app-dir")
-        broker = SimpleNamespace(app_dir=app_dir, env={"TOPIC_ROOT": "mesh-a/7F10/21A0"})
+        broker = SimpleNamespace(app_dir=app_dir, env={"TOPIC_ROOT": "mesh-a/7F10/21A0", "BROKER_PORT": "8883"})
         waited = []
         with mock.patch.object(android, "adb", side_effect=lambda *args, **kw: calls.append(args) or ""), \
                 mock.patch.object(stand.time, "sleep"), \
@@ -182,8 +182,54 @@ class StandWiring(unittest.TestCase):
         last_push = max(i for i, name in enumerate(order) if name == "push")
         self.assertLess(last_push, order.index("logcat"))
         self.assertEqual(calls[-1][:2], ("shell", "am"))  # the second launch is still the last thing before waiting
-        self.assertEqual(waited, ["the app to subscribe"])
+        self.assertEqual(waited, ["the emulator to reach the broker at 10.0.2.2:8883 (its network is down)",
+                                  "the app to subscribe"])
 
+    def test_android_start_launches_the_app_once_even_when_it_does_not_subscribe(self):
+        """Android.start, подписка не пришла | один запуск приложения после первого (пустого), без повторов; StandError уходит наверх | граничный"""
+        calls = []
+        android = stand.Android(Path("app.apk"), Path("."))
+        broker = SimpleNamespace(app_dir=Path("/tmp/app-dir"), env={"TOPIC_ROOT": "mesh-a/7F10/21A0", "BROKER_PORT": "8883"})
+
+        def wait(cond, timeout, what):
+            if what == "the app to subscribe":
+                raise stand.StandError("timed out")
+
+        with mock.patch.object(android, "adb", side_effect=lambda *args, **kw: calls.append(args) or ""), \
+                mock.patch.object(stand.time, "sleep"), mock.patch.object(stand, "wait_for", side_effect=wait):
+            with self.assertRaises(stand.StandError):
+                android.start(broker)
+        launches = [args for args in calls if args[:3] == ("shell", "am", "start")]
+        self.assertEqual(len(launches), 2)  # the one that creates the data directory and the one under test
+
+    def test_android_start_does_not_launch_the_app_while_the_emulator_has_no_network(self):
+        """Android.start, сеть эмулятора не поднялась | StandError с причиной «network is down», приложение после очистки данных не запускалось второй раз | отрицательный"""
+        calls = []
+        android = stand.Android(Path("app.apk"), Path("."))
+        broker = SimpleNamespace(app_dir=Path("/tmp/app-dir"), env={"TOPIC_ROOT": "mesh-a/7F10/21A0", "BROKER_PORT": "8883"})
+
+        def wait(cond, timeout, what):
+            raise stand.StandError(f"timed out after {timeout:g} s waiting for {what}")
+
+        with mock.patch.object(android, "adb", side_effect=lambda *args, **kw: calls.append(args) or ""), \
+                mock.patch.object(stand.time, "sleep"), mock.patch.object(stand, "wait_for", side_effect=wait):
+            with self.assertRaises(stand.StandError) as caught:
+                android.start(broker)
+        self.assertIn("its network is down", str(caught.exception))
+        self.assertIn("120 s", str(caught.exception))
+        self.assertEqual(len([args for args in calls if args[:3] == ("shell", "am", "start")]), 1)
+
+    def test_broker_reachable_reads_the_exit_status_of_nc_in_the_emulator(self):
+        """Android.broker_reachable | «0» от nc значит да, любой другой вывод или пустой ответ adb значит нет; спим секунду только при отказе | граничный"""
+        android = stand.Android(Path("app.apk"), Path("."))
+        for answer, expected in [("0\n", True), ("1\n", False), ("", False), ("error: no devices\n", False)]:
+            with mock.patch.object(android, "adb", return_value=answer) as adb, \
+                    mock.patch.object(stand.time, "sleep") as sleep:
+                self.assertEqual(android.broker_reachable(8883), expected, answer)
+            command = adb.call_args.args[1]
+            self.assertIn("nc -w 2 10.0.2.2 8883", command)
+            self.assertIs(adb.call_args.kwargs["check"], False)
+            self.assertEqual(sleep.called, not expected)
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,8 @@ import cli  # noqa: E402  (needs the path above)
 import framing  # noqa: E402
 
 PACKAGE = "com.example.mobile_embedded_system"
-ANDROID_LAUNCHES = 3
+EMULATOR_HOST = "10.0.2.2"  # how the emulator reaches this machine
+NETWORK_WAIT_S = 120
 LOG_TAG = "MqttTransport"
 PROVISION_FILE = "provision.properties"
 SUBSCRIBER_ID = "stand-sub"
@@ -166,19 +167,26 @@ class Android:
         # Read by the debug build's StandProvisioner (enrolment); a build without it ignores the file.
         self.adb("push", str(broker.app_dir / PROVISION_FILE), f"{self.files}/{PROVISION_FILE}")
         subscription = f"{broker.env['TOPIC_ROOT']}/#"
-        # The app does not retry a first connect that fails. Right after the emulator boots its network can
-        # still be down (stand.yml run 49110086415: ENETUNREACH to 10.0.2.2, then nothing for 90 s), so a launch
-        # that has not subscribed in 30 s is repeated, up to three times.
-        for attempt in range(ANDROID_LAUNCHES):
-            self.adb("logcat", "-c")
-            self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-            try:
-                wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), 30, "the app to subscribe")
-                return
-            except StandError:
-                if attempt == ANDROID_LAUNCHES - 1:
-                    raise
-                self.adb("shell", "am", "force-stop", PACKAGE)
+        # Right after the emulator boots its network can still be down: stand.yml runs 49110086415 and 49149076545
+        # got ENETUNREACH to 10.0.2.2 on every connect, the second one for the whole 8 minutes. The app retries its
+        # first connect now (ConnectRetry, 5 tries in ~15 s when they fail at once), which covers a blip, not that.
+        # So launch it only once the emulator can open the broker's port, and if it never can, fail saying so
+        # instead of "the app did not subscribe".
+        port = int(broker.env["BROKER_PORT"])
+        wait_for(lambda: self.broker_reachable(port), NETWORK_WAIT_S,
+                 f"the emulator to reach the broker at {EMULATOR_HOST}:{port} (its network is down)")
+        self.adb("logcat", "-c")
+        self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), 30, "the app to subscribe")
+
+    def broker_reachable(self, port: int) -> bool:
+        """Can the emulator open a TCP connection to the broker? One probe a second: a connect that is refused
+        or unroutable returns at once, and polling adb at wait_for's 50 ms would be pointless."""
+        out = self.adb("shell", f"nc -w 2 {EMULATOR_HOST} {port} </dev/null >/dev/null 2>&1; echo $?", check=False)
+        if out.strip() == "0":
+            return True
+        time.sleep(1)
+        return False
 
     def stored_lines(self) -> list:
         return [line.split("Телеметрия сохранена от бойца ", 1)[1].strip()

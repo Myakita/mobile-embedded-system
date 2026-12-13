@@ -1,4 +1,4 @@
-.PHONY: help build test devices guard fmt stand e2e bench fullstand demo demo-check docker-demo image qemu check docker-check
+.PHONY: help build test devices guard fmt stand e2e bench fullstand demo demo-check docker-demo docker-accept-direct image qemu check docker-check
 
 # Targets people actually run; the long form is README.md section 15.1.
 help:
@@ -7,6 +7,7 @@ help:
 	@echo "make e2e            scenarios with edge on this machine (Linux); SCENARIO=<file>"
 	@echo "make bench          README 15.2 checks (Linux, or inside make docker-check; needs ci/requirements-bench.txt)"
 	@echo "make docker-demo    the demo with edge inside ubuntu:24.04 (Mac or Linux with Docker, no app)"
+	@echo "make docker-accept-direct  R-10 by hand: edge on port 9100 with no broker; PROVISION=<provision.properties>"
 	@echo "make fullstand      whole stand from CI artifacts; RUN=<id> ANDROID=skip"
 	@echo "make demo           the stand kept up, send frames and watch (docs/DEMO.md); ANDROID=skip DEMO_EDGE=qemu|host|broker"
 	@echo "make stand          MQTT broker TLS + ACL smoke test (Docker)"
@@ -61,6 +62,9 @@ bench: build
 	python3 ci/stand_temperature.py
 	python3 ci/stand_order.py $(BUILD_DIR)/rpi-app/edge
 	python3 ci/stand_config.py $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_restart.py $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_paths.py $(BUILD_DIR)/rpi-app/edge
+	python3 ci/stand_direct.py $(BUILD_DIR)/rpi-app/edge
 
 # The whole stand from CI artifacts (image in QEMU, broker, emulator CLI, and the app if an Android
 # emulator is running); builds nothing. RUN=<stand.yml run id> picks a bundle. See docs/CI.md.
@@ -99,3 +103,13 @@ docker-check:
 docker-demo:
 	docker build -q -f ci/dev.Dockerfile -t mes-dev .
 	docker run --rm -it -v "$(CURDIR)":/repo mes-dev make build demo ANDROID=skip DEMO_EDGE=host BUILD_DIR=build/docker
+
+# R-10 by hand (docs/acceptance/COMMANDS.md, «Р-10»): edge in mes-dev with the direct port published, no broker;
+# the app enters 10.0.2.2:9100. PROVISION is provision.properties of the enrolment, a path inside the repo
+# (the container sees only the repo): copy it to build/accept-direct/provision.properties first.
+docker-accept-direct:
+	@test -n "$(PROVISION)" || { echo "задайте PROVISION=<provision.properties внутри репозитория>" >&2; exit 1; }
+	@case "$(PROVISION)" in /*|*..*|*[!A-Za-z0-9._/-]*) echo "PROVISION: путь относительно корня репозитория, без .. и без пробелов и кавычек" >&2; exit 1;; esac
+	@test -f "$(PROVISION)" || { echo "нет файла $(PROVISION) (docs/acceptance/COMMANDS.md, «Р-10»)" >&2; exit 1; }
+	docker build -q -f ci/dev.Dockerfile -t mes-dev .
+	docker run --rm -p 127.0.0.1:9100:9100 -v "$(CURDIR)":/repo mes-dev sh -c "make build BUILD_DIR=build/docker && exec python3 ci/accept_direct.py build/docker/rpi-app/edge --provision $(PROVISION) --port 9100"

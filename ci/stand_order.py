@@ -22,9 +22,9 @@ import argparse
 import os
 import queue
 import secrets
+import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 from pathlib import Path
 
@@ -162,8 +162,19 @@ def check_denied(broker, role: str, topic: str, why: str) -> None:
     print(f"PASS ACL: {why}")
 
 
-def start_cli(directory: Path, edge: Path) -> subprocess.Popen:
-    env = dict(os.environ, STAND_EDGE_CONF=str(directory / "edge.conf"), EDGE_BIN=str(edge.resolve()), EDGE="host")
+def edge_is_qemu() -> bool:
+    return os.environ.get("EDGE") == "qemu"
+
+
+def edge_wait(host_seconds: int) -> int:
+    """Timeout for edge's lines and the ACK: 240 s when edge boots in QEMU, host_seconds on the host."""
+    return 240 if edge_is_qemu() else host_seconds
+
+
+def start_cli(directory: Path, edge: "Path | None") -> subprocess.Popen:
+    env = dict(os.environ, STAND_EDGE_CONF=str(directory / "edge.conf"), QEMU_FWCFG_DIR=str(directory / "fwcfg"))
+    if edge is not None:
+        env.update(EDGE_BIN=str(edge.resolve()), EDGE="host")
     log = open(directory / "emu.log", "w")
     return subprocess.Popen([sys.executable, str(stand.REPO / "emulator" / "cli.py"), "run", str(SCENARIO)],
                             cwd=stand.REPO, env=env, stdout=log, stderr=subprocess.STDOUT)
@@ -185,10 +196,10 @@ def wait_for_edge(emu: subprocess.Popen, log: Path) -> None:
         if emu.poll() is not None:
             raise RuntimeError("cli.py run ended before edge was ready:\n" + log.read_text(errors="replace")[-2000:])
         return "PASS events[0]" in log.read_text(errors="replace")
-    stand.wait_for(ready, 60, "edge to open the UART")
+    stand.wait_for(ready, edge_wait(60), "edge to open the UART")
 
 
-def run(directory: Path, env: dict, edge: Path, keys: dict) -> None:
+def run(directory: Path, env: dict, edge: "Path | None", keys: dict) -> None:
     order, ack = scenario_frames(stand.cli.load_json(str(SCENARIO)))
     sender = int(env["EDGE_DESTINATION"], 16)
     serial, root = env["EDGE_SERIAL"], env["TOPIC_ROOT"]
@@ -203,7 +214,7 @@ def run(directory: Path, env: dict, edge: Path, keys: dict) -> None:
             for _label, where, payload, _reason in negatives:
                 commander.publish(where, payload)
             commander.publish(topic, seal(keys, KEY_ID, topic, order))
-            check_ack(commander.received.get(timeout=20), answer, keys, ack, order, sender)
+            check_ack(commander.received.get(timeout=edge_wait(20)), answer, keys, ack, order, sender)
             if emu.wait(timeout=20) != 0:
                 raise RuntimeError("the scenario failed:\n" + (directory / "emu.log").read_text(errors="replace")[-2000:])
             check_log(log_lines(directory / "emu.log"), negatives)
@@ -218,17 +229,30 @@ def run(directory: Path, env: dict, edge: Path, keys: dict) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("edge", type=Path, help="the built edge binary")
+    parser.add_argument("edge", type=Path, nargs="?",
+                        help="the built edge binary (required unless EDGE=qemu, then the image in IMAGE_DIR runs)")
     args = parser.parse_args()
+    if edge_is_qemu():
+        if not os.environ.get("IMAGE_DIR"):
+            raise SystemExit("EDGE=qemu needs IMAGE_DIR=<dir with bzImage and rootfs.ext4[.zst]>")
+        edge = None
+    else:
+        if args.edge is None:
+            raise SystemExit("edge binary path is required (or set EDGE=qemu with IMAGE_DIR)")
+        edge = args.edge
+        os.environ["EDGE"] = "host"
     key = secrets.token_bytes(32)
-    os.environ.update(STAND_BIND="127.0.0.1", EDGE="host", STAND_EDGE_KEY=f"{KEY_ID}:{PROFILE}:{key.hex()}")
+    os.environ.update(STAND_BIND="127.0.0.1", STAND_EDGE_KEY=f"{KEY_ID}:{PROFILE}:{key.hex()}")
     env = stand.read_env(stand.REPO / "emulator/stand/stand.env")
     missing = [name for name in ("mosquitto", "mosquitto_sub", "mosquitto_pub", "openssl") if not stand.find_tool(name)]
     if missing:
         raise SystemExit("missing tools: " + ", ".join(missing))
-    with tempfile.TemporaryDirectory() as work:
-        Path(work).chmod(0o755)
-        run(Path(work), env, args.edge, {KEY_ID: (PROFILE, key)})
+    # under build/ so that CI uploads the logs of a red run (stand.yml, stand-report)
+    work = stand.REPO / "build" / "stand-order"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    work.chmod(0o755)
+    run(work, env, edge, {KEY_ID: (PROFILE, key)})
     print("PASS order path: sealed order to the UART, sealed ACK back, drops and ACL")
 
 

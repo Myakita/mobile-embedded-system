@@ -7,7 +7,7 @@
 # shellcheck shell=bash
 
 STAND_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# STAND_ENV points at another env file; only ci/test_stand_provision.py sets it, to check the generators on a sample.
+# STAND_ENV points at another env file; ci/test_stand_provision.py and ci/accept_direct.py set it, to check the generators on a sample.
 # shellcheck source=emulator/stand/stand.env
 . "${STAND_ENV:-$STAND_DIR/stand.env}"
 
@@ -183,6 +183,8 @@ stand_generate() {
 # is the commander, EDGE_DESTINATION; state=<path> only when STAND_EDGE_STATE is set: where edge keeps the applied version). key= is written only when
 # STAND_EDGE_KEY=<keyId>:<profile>:<hex> is set: with a key edge seals what it publishes and takes only sealed
 # orders, so the plain e2e scenarios must not set it. Neither line is written when the hierarchy denies access.
+# STAND_EDGE_PATHS: words name:host:port separated by spaces, one path= line each (written only with the topics).
+# STAND_EDGE_DIRECT: addr:port for direct=, always written when set; edge refuses it without a key.
 stand_edge_conf() {
   local topics topic key="${STAND_EDGE_KEY:-}"
   topics="$(stand_topics)" || return 1
@@ -201,6 +203,8 @@ EOF
   echo "serial=$EDGE_SERIAL" >>"$1"
   echo "admin=$EDGE_DESTINATION" >>"$1"
   [[ -z "${STAND_EDGE_STATE:-}" ]] || echo "state=$STAND_EDGE_STATE" >>"$1"
+  local path; for path in ${STAND_EDGE_PATHS:-}; do echo "path=$path"; done >>"$1"
+  [[ -z "${STAND_EDGE_DIRECT:-}" ]] || echo "direct=$STAND_EDGE_DIRECT" >>"$1"
   [[ -z "$key" ]] || echo "key=$key" >>"$1"
 }
 

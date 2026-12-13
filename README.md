@@ -13,9 +13,10 @@
 Репозиторий основной, `mobile_app` и `protocol` подключены подмодулями (клонировать с `--recurse-submodules`).
 
 **Статус.** Стабильный выпуск — [v1.0.0](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.0.0). Кандидат
-[v1.1.0-rc1](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.1.0-rc1) (роли, приказы с подтверждением, удалённое
-стирание, конфигурация устройств) — предварительный выпуск (`-rc1`)
-([журнал](docs/acceptance/2026-12-13-v1.1.0-rc1.md), [что вошло](docs/releases/v1.1.0-rc1.md)).
+[v1.1.0-rc2](https://github.com/Myakita/mobile-embedded-system/releases/tag/v1.1.0-rc2) — предварительный выпуск (`-rc2`),
+кандидат на приёмку: к составу rc1 (роли, приказы с подтверждением, удалённое стирание, конфигурация устройств) добавлены
+прямой канал direct-v1, два пути к брокеру, старт edge без брокера при `direct=`, состояние конфигурации в госте и ответ
+устройства на CHECK_IN ([что вошло](docs/releases/v1.1.0-rc2.md)). Журнал приёмки — в [docs/acceptance/](docs/acceptance/README.md).
 
 **Куда смотреть дальше**
 
@@ -31,7 +32,7 @@
 
 ## Быстрый старт
 
-Нужен только Docker. Собирает edge, гоняет тесты и сценарии E2E-01…05 в контейнере `ubuntu:24.04` и поднимает демо.
+Нужен только Docker. Собирает edge, гоняет тесты и сценарии E2E-01…06 в контейнере `ubuntu:24.04` и поднимает демо.
 
 ```bash
 git clone --recurse-submodules https://github.com/Myakita/mobile-embedded-system.git
@@ -69,11 +70,11 @@ make docker-demo      # t — кадр, b — битый кадр, n 5 — се�
    `stand-bundle` и прогонит откат на прошлый `v*` его же сценариями. Тег без `-` после зелёного отката выходит из prerelease:
 
    ```bash
-   git tag v1.1.0-rc1 <sha> && git push origin v1.1.0-rc1
+   git tag v1.1.0-rc2 <sha> && git push origin v1.1.0-rc2
    ```
 
-   Текст выпуска берётся из `docs/releases/<тег>.md`. Тег `v1.1.0` без `-rc` ставят только после ручной приёмки
-   ([docs/acceptance/README.md](docs/acceptance/README.md)).
+   Текст выпуска берётся из `docs/releases/<тег>.md`. Тег `v1.1.0` без `-rc` ставят на тот же коммит, что и последний
+   кандидат, только после ручной приёмки и решения владельца ([docs/acceptance/README.md](docs/acceptance/README.md)).
 
 Тег ставится только на коммит, на котором прошли `image` и `stand`: коммит после них требует нового `image`.
 Нужны права на push тегов и `gh auth login`. Для подписанного APK в репозитории GitHub заданы секреты `MES_KEYSTORE_B64`,
@@ -102,7 +103,7 @@ make docker-demo      # t — кадр, b — битый кадр, n 5 — се�
 - **образ Yocto (только Linux x86_64).** Ubuntu 24.04, не root, `pip install kas==5.5`, пакеты
   `gawk wget git diffstat unzip texinfo gcc build-essential chrpath socat cpio python3-pip python3-pexpect xz-utils debianutils iputils-ping python3-git python3-jinja2 python3-subunit zstd lz4 file locales libacl1`,
   на Ubuntu 24.04 ещё `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Диск: в CI у раннера было 105 ГБ свободно, рекомендуемый
-  запас — не меньше 100 ГБ. Время: холодная сборка 3.5–4 часа, с кэшем минуты. Команды: `make image`, затем `make qemu`
+  запас — не меньше 100 ГБ. Время: холодная сборка ≈ 4 ч 05 мин (измерено 2026-12-13), с тёплым sstate — минуты. Команды: `make image`, затем `make qemu`
   (в консоли гостя должна появиться строка `edge: listening on`). Подробности — [docs/CI.md](docs/CI.md), раздел Yocto.
 - **APK.** JDK 25, Android SDK Platform 37 и Build Tools 37.0.0, Gradle через `./gradlew`:
   `cd mobile_app && ./gradlew assembleDebug assembleRelease`. Release получается неподписанным: подписать его может только владелец ключа.
@@ -652,7 +653,7 @@ Yocto используется для образа эмулируемого Linu
 
 ### 15.1. CI/CD и тестовый стенд: быстрый старт
 
-Для прогона CI-бандла используйте готовые образ и APK. Контрольный прогон локальных изменений требует APK из текущего `mobile_app` и образа QEMU с соответствующей сборкой edge. Подробности описаны в [`docs/CI.md`](docs/CI.md), сценарии и формат результатов — в [`docs/TESTING.md`](docs/TESTING.md).
+Для прогона CI-бандла используйте готовые образ и APK. Контрольный прогон локальных изменений требует APK из текущего `mobile_app` и образа QEMU с соответствующей сборкой edge. Подробности описаны в [`docs/CI.md`](docs/CI.md), сценарии и формат результатов — в [`docs/TESTING.md`](docs/TESTING.md). Тексты выпусков — в [`docs/releases/`](docs/releases/), ручная приёмка и её журналы — в [`docs/acceptance/README.md`](docs/acceptance/README.md).
 
 **Что запустить у себя**
 
@@ -680,7 +681,7 @@ Yocto используется для образа эмулируемого Linu
 | `image.yml` | push в `main` по путям образа и стенда, пн и чт 04:00 UTC, вручную | `yocto-image`, `e2e-qemu-logs`, `yocto-boot` |
 | `stand.yml` | после зелёного `image.yml`, вручную | `stand-report`, `stand-bundle` |
 | `full.yml` | тег `full-*` (`git tag full-N <sha> && git push origin full-N`), пн 03:00 UTC | модули ядра (vcan, i2c-stub, gpio-sim) и MQTT-стенд |
-| `release.yml` | тег `v*` на коммите с зелёными `ci`, `full`, `image`, `stand`; публикует prerelease и проверяет откат на прошлый `v*` его же сценариями; тег без `-` после зелёного отката становится выпуском (пометку Latest workflow сам не ставит) | бандл, `junit.xml`, `image.manifest` (GitHub Release), `rollback-report` |
+| `release.yml` | тег `v*` на коммите с зелёными `ci`, `full`, `image`, `stand`; публикует prerelease и проверяет откат на прошлый `v*` его же сценариями; откат для тега без `-` идёт на последний не-prerelease, для `-rc` — на предыдущий `v*`; тег без `-` после зелёного отката становится выпуском (пометку Latest workflow сам не ставит) | бандл, `junit.xml`, `image.manifest` (GitHub Release), `rollback-report` |
 
 **Как смотреть результат**
 

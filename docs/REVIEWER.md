@@ -108,7 +108,7 @@ demo> q                       выход; всё останавливается
 
 | Что смотреть | Где | Что там |
 |---|---|---|
-| Страница Release | GitHub, тег `v*`, prerelease | файлы бандла: образ, APK, `SHA256SUMS`, `revisions.txt`, `image-revisions.txt`; текст релиза — содержимое `revisions.txt` |
+| Страница Release | GitHub, тег `v*`, prerelease | файлы бандла: образ, APK, `SHA256SUMS`, `revisions.txt`, `image-revisions.txt`; текст релиза — `docs/releases/<тег>.md` и `revisions.txt` (`docs/CI.md`, `release.yml`) |
 | `junit.xml` и `junit.xml.sha256` | ассеты той же страницы Release | отчёт прогона `stand.yml`, из которого собран релиз; `.sha256` — SHA-256 файла `junit.xml` |
 | `stand-report` | артефакт прогона `stand.yml` в GitHub Actions | `junit.xml`, логи по сценариям, logcat приложения, скриншот |
 | `docs/acceptance/` | репозиторий | чек-лист Р-01…Р-17 (`README.md`) и шаблон журнала `TEMPLATE.md`; журнал прогона — один файл на прогон |
@@ -146,3 +146,36 @@ Android-эмулятор (`README.md`, строка с «Используютс�
 - **Зелёный `make check`.** Выпуск из Git дополнительно требует зелёного `make check` с закреплёнными указателями
   подмодулей (`README.md`, 15.2). Бандл и Release этого не доказывают; запускайте сами: `make check`
   (на Mac `make docker-check`).
+
+## 5. Стенд с Android-приложением (Р-13, Р-17)
+
+Для приёмки с приложением. Раздел 2 со `ANDROID=skip` приложения не даёт, карточку участника (Р-06) тогда не открыть.
+
+- APK — `app-debug.apk` из бандла (`build/stand-bundle/app-debug.apk`). Установка, PIN и два эмулятора (командир
+  `emulator-5554`, боец `emulator-5556`) — `docs/EMULATOR_ENROLL.md`, разделы «Что нужно заранее» и «Какой APK ставить».
+  Файлы стенда (`provision.properties`, `broker.properties`, `ca.crt`) читает только debug-сборка.
+- Стенд с образом из бандла и приложением: `DEMO_EDGE=qemu make demo` при запущенном Android-эмуляторе. `ci/demo.py`
+  создаёт `stand.Android` (строка 164), APK ставит `ci/stand.py` (строка 158), если `adb` видит эмулятор; `ANDROID=skip` это отключает.
+- Кадры для Р-06 на стенде `make demo`: команда `i` в приглашении `demo>` печатает готовую строку `ci/accept_inject.py good ...` с
+  путями к `provision.properties` и `ca.crt` этого запуска (рабочий каталог `mes-demo-*` временный, удаляется при выходе) и логином
+  edge к брокеру с ACL. Строку выполняют в другом окне терминала из корня репозитория; нужны python с `cryptography` и `mosquitto_pub`.
+  - Брокер демо с ACL и без анонимного входа (`emulator/stand/lib.sh:151-153`): публиковать может только логин edge, и только в топик
+    своего `EDGE_SERIAL`. Поэтому `--device-serial` не задают: серийный номер кадра по умолчанию (430572065) и есть `EDGE_SERIAL`.
+    Серийный номер бойца 99881101 на этом брокере не пройдёт.
+  - Роль: `role=${STAND_APP_ROLE:-commander}` (`emulator/stand/lib.sh:242`), `userId` по умолчанию 1000, `binding=lenient` (`lib.sh:257`);
+    ключ новый на каждый запуск (`lib.sh:243`). Команда `i` берёт ключ из `provision.properties` этого запуска.
+  - Команда `i` работает только при запущенном эмуляторе: без него файлов приложения нет (`ci/demo.py`, `inject_command`).
+- `make fullstand` с приложением пишет файлы в `build/stand/<сценарий>/app/` (`ci/stand.py:247`, `:324`, `:360`), но брокер
+  сценария останавливается после прогона (`ci/stand.py:268-278`) и тоже с ACL, поэтому для инъекции он не годится.
+- Ручной брокер без ACL из `docs/EMULATOR_ENROLL.md` (шаги 1–2) остаётся для Р-06, Р-08, Р-09 с серийным номером бойца 99881101,
+  но он не поднимает edge и образ из бандла. Для Р-17 («стенд из Release») используйте `make demo` и команду `i`.
+- `make fullstand` (раздел 2, шаг 3) после сценариев останавливает стенд, поэтому ручной Р-06 после него невозможен.
+- Р-13: участник создаёт сеть и привязку по `docs/acceptance/README.md`, пункты Р-01 и Р-02 (узел бойца — «+ УЗЕЛ» с
+  `userId`, устройство — «Устройства» → «ЗАРЕГИСТРИРОВАТЬ»). Таймер и его границы — там же, пункт Р-13.
+
+## 6. Предыдущий Release (Р-16)
+
+Команды — `docs/acceptance/COMMANDS.md`, раздел «Р-16». Порядок повторяет откат в `.github/workflows/release.yml`
+(задание `rollback`, шаг «Previous release, its own scenarios»): ассеты предыдущего тега скачиваются в `build/rollback`,
+затем `ci/fullstand.sh` с `BUNDLE=build/rollback ANDROID=skip CI=true`. Конфигурация стенда берётся из коммита
+предыдущего тега, а не из кандидата.

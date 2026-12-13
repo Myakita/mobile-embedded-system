@@ -43,9 +43,9 @@
 
 | US | Кратко | Статус | Где реализовано | Чем проверено | Примечание |
 |---|---|---|---|---|---|
-| US-09 | данные не пропадают при смене канала | частично | `app/transport/MqttTransportManager.java`, `rpi-app/mqtt.cpp` | `app-test/transport/MqttTransportManagerTest.java`, `app-test/transport/ConnectRetryTest.java` | автопереподключение MQTT и повтор первого подключения есть; переключения Wi-Fi/LTE нет. `emulator/ip_paths.py` и `emulator/lmesh_v1.py` — только модели по спецификации, в edge, приложение и стенд не подключены |
+| US-09 | данные не пропадают при смене канала | частично | `app/transport/MqttTransportManager.java`, `rpi-app/mqtt.cpp` | `app-test/transport/MqttTransportManagerTest.java`, `app-test/transport/ConnectRetryTest.java` | автопереподключение MQTT и повтор первого подключения есть; переключение путей к брокеру есть в edge (`path=`, `rpi-app/ip_paths.cpp`, `rpi-app/broker_link.cpp`; проверка `ci/stand_paths.py`), приложение переключения Wi-Fi/LTE не делает. `emulator/ip_paths.py` — модель по спецификации, edge использует C++-перенос; `emulator/lmesh_v1.py` — только модель по спецификации, в edge, приложение и стенд не подключена |
 | US-10 | каждый логический пакет один раз | есть | `app/data/local/TelemetryEntity.java` (ключ сеть+серийный+номер), оба транспорта | `app-test/data/local/TelemetryDedupKeyTest.java`, `ci/stand_direct_ui.py` | проверка «один кадр по двум путям» — только на стенде с эмулятором Android |
-| US-11 | прямое подключение к устройству | частично | `app/transport/DirectConnectionManager.java` | `app-test/transport/DirectConnectionManagerTest.java`, `ci/stand_direct_ui.py` | на стороне edge прямой путь — только bench-сервер (`rpi-app/main.cpp`), отладочный |
+| US-11 | прямое подключение к устройству | частично | `app/transport/DirectConnectionManager.java` | `app-test/transport/DirectConnectionManagerTest.java`, `ci/stand_direct_ui.py` | на стороне edge — сервер прямого канала по ключу `direct=` (`rpi-app/direct_server.cpp`; проверка `ci/stand_direct.py`); связка приложения с edge по прямому каналу не автоматизирована (ручной Р-10) |
 | US-12 | независимо настроить шифрование устройства и приложения | есть | `rpi-app/envelope.cpp`, `app/security/KeyStoreManager.java`, `app/security/CryptoAlgorithm.java` | `app-test/security/CryptoAlgorithmTest.java`, `rpi-app/tests/test_envelope.cpp`, `rpi-app/tests/test_link.cpp` | в истории указан AES-128-GCM, стенд использует AES-256-GCM (`ci/stand_order.py`) |
 | US-13 | получать только разрешённые данные | есть | `app/data/TelemetryRepository.java` (привязка устройства), `app/transport/DirectConnectionManager.java` | `app-test/data/DeviceBindingValidationTest.java`, `ci/stand_acl.py` | ACL брокера по иерархии генерируется только для стенда (`emulator/stand/lib.sh`) |
 | US-20 | прямое подключение через LTE/IP | нет | — | — | приоритет W; в приложении, edge и стенде не найдено |
@@ -59,14 +59,14 @@
 | US-23 | автосборка и проверка изменений | есть | `.github/workflows/ci.yml`, `ci/guard.py`, `Makefile` | сам `ci.yml` на каждый push |
 | US-24 | Linux-образ через Yocto | есть | `yocto/`, `.github/workflows/image.yml` | `image.yml`: сборка, загрузка в QEMU, сценарии внутри образа |
 | US-25 | автопроверка эмулятора, сети и приложения | есть | `ci/stand.py`, `tests/e2e/`, `.github/workflows/stand.yml` | `stand.yml`, `make e2e`, `make docker-check` |
-| US-26 | ручные сценарии по единому плану | частично | [acceptance/README.md](acceptance/README.md) (Р-01…Р-17) | журнал в `docs/acceptance/` | независимая приёмка на v1.1.0-rc1 выполняется отдельно |
-| US-27 | проверенные сборки и развёртывание на стенде | есть | `.github/workflows/release.yml`, `ci/fullstand.sh`, `ci/demo.py` | `release.yml` (gate, prerelease, rollback); откат на предыдущий релиз в CI ещё не проходил |
+| US-26 | ручные сценарии по единому плану | частично | [acceptance/README.md](acceptance/README.md) (Р-01…Р-17) | журнал в `docs/acceptance/` | независимая приёмка выполняется отдельно, журналы — в `docs/acceptance/` |
+| US-27 | проверенные сборки и развёртывание на стенде | есть | `.github/workflows/release.yml`, `ci/fullstand.sh`, `ci/demo.py` | `release.yml` (gate, prerelease, rollback); откат для тега без дефиса идёт на последний не-prerelease; в CI этот выбор ещё не проходил |
 
 ## Что проверено автоматически, а что нет
 
 - Юнит-тесты приложения (`testDebugUnitTest`) запускаются в CI приложения (репозиторий `mobile_app`)
   и в корневом `ci.yml` на закреплённой версии приложения; локальный `make check` их не запускает.
-- Сквозные сценарии `tests/e2e/E2E-01…05` проверяют путь UART → edge → брокер на хосте и внутри образа в QEMU.
+- Сквозные сценарии `tests/e2e/E2E-01…06` (E2E-06: ответ устройства на CHECK_IN с битом 0x80) проверяют путь UART → edge → брокер на хосте; E2E-01…05 прогоняются и внутри образа в QEMU (`stand.yml`), E2E-06 против образа ещё не прогонялся.
 - Приложение на реальном телефоне и карта на реальной местности автоматически не проверяются, это ручная
   приёмка.
 - Вне автоматических проверок: отправка HOLD/RETURN до устройства на стороне edge, действующий режим

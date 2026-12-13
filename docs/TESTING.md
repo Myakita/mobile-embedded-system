@@ -126,6 +126,7 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | E2E-03 | команда дошла с QoS 1 | то же | `uart.send` кадра COMMAND (`commandType = RETURN`) из `tests/e2e/E2E-03-command-qos.json` | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex` в топике команды с QoS 1 (сверка в `ci/stand.py`) | host, qemu | — | **есть** (host и qemu) |
 | E2E-04 | неизвестный `messageType` отброшен | то же | `uart.send` кадра из `lmash-errors/unknown-message-type.json`, затем валидного | edge печатает `dropped frame: unknown messageType 2`; на брокер пришёл только валидный кадр | host, qemu | #33 | **есть** (host и qemu) |
 | E2E-05 | обрывок кадра не сдвигает поток | то же | валидный кадр, 30 сырых байт (`raw`) обрывка рамки, валидный кадр (вектор `short-frame-in-middle`) | edge печатает `dropped BAD_CRC, resyncing`; на брокер пришли оба валидных кадра по порядку, приложение сохранило `seq=471` и `seq=472` | host, qemu | #33, #39 | **есть** (host и qemu) |
+| E2E-06 | ответ устройства на CHECK_IN доходит до брокера | то же | `uart.send` кадра из `emulator/mocks/telemetry-check-in-response-v1.json` (бит 0x80 в `flags`) | edge печатает `published 54 bytes`; подписчик получил ровно 54 байта = `wireHex` мока | host, qemu | Р-08 | host: **есть** (`make e2e`, `make docker-check`); qemu: в `stand.yml` после push |
 | BROKER-01 | ACL брокера | брокер стенда | чужой пользователь читает и пишет на `mes/smoke/#` | чужой не получает сообщений, посторонний publish не доставлен | `make stand` | #22 | есть (`emulator/stand/smoke.sh`) |
 | STAND-01 | приложение приняло пакет | стенд из E2E-01/02 + Android-эмулятор с приложением | та же отправка; `ci/stand.py --android` | в logcat приложения есть подключение, подписка и `Телеметрия сохранена от бойца [userId], seq=N` для каждого валидного TELEMETRY-кадра и только для них | `stand.yml` | #26 | **есть** (проверка внутри каждого сценария) |
 
@@ -167,11 +168,11 @@ build/stand/<ID>/received.txt    что принял подписчик, в то
 | L6 | `make fullstand` | любая машина: тот же стенд из скачанного `stand-bundle`, без сборки |
 
 L0–L1 дают быструю обратную связь, но финальным критерием остаются L4–L5: только там образ грузится
-на KVM и видны расхождения amd64 и разницы Docker Desktop и Linux (таблица в `AGENTS.md`).
+на KVM и видны расхождения amd64 и разницы Docker Desktop и Linux.
 
 ### Учебный термометр и debug-экран Android
 
-`make bench` (Makefile:56-61, зависимости в `ci/requirements-bench.txt`; запускается на Linux и внутри `make docker-check`) прогоняет `ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py` и `ci/stand_temperature.py` (с `--edge` и без). `make bench` не запускает: векторы AEAD (на стороне edge их проверяет ctest `edge_bench_envelope` из `make check`, Android-тест `BenchEnvelopeTest` — в CI приложения, векторы из `protocol/vectors/envelope/`), ACL по иерархии (`ci/stand_acl.py` внутри `make e2e`; экспорт прав из приложения — вручную), зашифрованные отсчёты и Android-часть — вручную, как описано ниже.
+`make bench` (Makefile:56-66, зависимости в `ci/requirements-bench.txt`; запускается на Linux и внутри `make docker-check`) прогоняет `ci/stand_position.py`, `emulator/stand/mesh_temperature.py --processes`, `ci/stand_direct_temperature.py`, `ci/stand_temperature.py` (с `--edge` и без), `ci/stand_order.py`, `ci/stand_config.py`, `ci/stand_restart.py`, `ci/stand_paths.py` и `ci/stand_direct.py`. `make bench` не запускает: векторы AEAD (на стороне edge их проверяет ctest `edge_bench_envelope` из `make check`, Android-тест `BenchEnvelopeTest` — в CI приложения, векторы из `protocol/vectors/envelope/`), ACL по иерархии (`ci/stand_acl.py` внутри `make e2e`; экспорт прав из приложения — вручную), зашифрованные отсчёты и Android-часть — вручную, как описано ниже.
 
 В отдельном процессе термометр публикует синтетический отсчёт 21,5 °C в
 `bench/temperature/sample`. При запущенном TLS-брокере стенда с актуальным ACL
@@ -285,7 +286,7 @@ edge с `serial=` в `edge.conf` подписывается на `<prefix>/comma
 ключом запечатывает первым ключом (флаг `0x03`, случайный IV); QoS 1 у COMMAND и у TELEMETRY с флагом ACK `0x40`.
 
 Стенд: `lib.sh` пишет эти строки в `edge.conf` (`serial=` всегда, `key=` только если задана `STAND_EDGE_KEY`, поэтому
-сценарии E2E-01..05 остаются с открытыми кадрами) и ACL: edge читает фильтры приказов, логин приложения их пишет.
+сценарии E2E-01..06 остаются с открытыми кадрами) и ACL: edge читает фильтры приказов, логин приложения их пишет.
 
 `python3 ci/stand_order.py <edge>` играет командира (логин приложения, `paho-mqtt` и `cryptography`), а сценарий
 `tests/orders/ORDER-01-ack.json` (вне `tests/e2e/`, `make e2e` его не берёт) играет устройство через `uart.expect`
@@ -296,7 +297,7 @@ edge с `serial=` в `edge.conf` подписывается на `<prefix>/comma
 `ackResult` = 0, адресован командиру; ACL (ответ брокера MQTT 5 с кодом 135): приложение не пишет приказ чужому серийнику
 и не пишет в telemetry, edge не пишет приказ самому себе. Чистые части скрипта покрывает `ci/test_stand_order_spec.py`,
 генерацию `edge.conf` и ACL: `ci/test_stand_downlink_spec.py`. Приказы живут в QoS 1 с чистой сессией edge: приказ,
-отправленный, пока edge не подключён, теряется; повторную защиту (дубли по sequence) edge не делает.
+отправленный, пока edge не подключён, теряется; edge отбрасывает повторы приказов по паре (источник, sequence), помнит последние 256 (`edge: dropped command: duplicate`).
 
 ### Конфигурация устройства (`ci/stand_config.py`, `make bench`)
 
@@ -308,8 +309,48 @@ edge с `serial=` в `edge.conf` подписывается на `<prefix>/comma
 проверка по журналу edge), мусор остаётся без ответа; ACL (приложение не пишет запрос от чужого имени, edge не пишет в
 запросный топик); Р-05 — запрос, оставленный retained при остановленном edge, применяется после его запуска; Р-15 (часть
 про конфигурацию) — после перезапуска версия 5 на месте, версия 3 даёт `VERSION_CONFLICT` с версией 5. Чистые части скрипта:
-`ci/test_stand_config_spec.py`; ctest: `config_msg`, `edge_config_vectors` (`edge --bench-config`). В образе QEMU `state=`
-не задан, поэтому сохранение в госте этим скриптом не проверяется.
+`ci/test_stand_config_spec.py`; ctest: `config_msg`, `edge_config_vectors` (`edge --bench-config`). В образе QEMU этот скрипт
+не запускается: сохранение состояния в госте проверяет `ci/stand_restart.py` с `EDGE=qemu` (раздел ниже; в CI против образа ещё не прогонялось).
+
+### Перезапуск, два пути и прямой канал (`make bench`, `stand.yml`)
+
+Три проверки стенда для возможностей edge 1.1.0 (`stand_restart.py` есть в двух вариантах: host и образ QEMU). Брокер и файлы берутся из `emulator/stand/stand.env` через `lib.sh`.
+Каждый скрипт печатает `PASS` или бросает `RuntimeError`.
+
+| Скрипт | Запуск | Строка PASS | Что проверяет |
+|---|---|---|---|
+| `ci/stand_restart.py` | `python3 ci/stand_restart.py <edge>` (`EDGE=host`) или `EDGE=qemu IMAGE_DIR=<каталог> python3 ci/stand_restart.py` | `PASS restart (host)` / `PASS restart (qemu)`: config version and sequence survived | версия конфигурации 2 и sequence 1, 2 → 3, 4 переживают перезапуск edge; в образе состояние лежит в `/etc/edge/state.json`, rootfs копируется на каждый прогон |
+| `ci/stand_paths.py` | `python3 ci/stand_paths.py <edge>` | `PASS ip paths: wifi -> lte, config kept, no switch back` | два пути (`path=`) за ретрансляторами `ci/tcp_relay.py`: при остановке wifi edge переходит на lte ровно один раз (`path wifi down` не повторяется), конфигурация не теряется (запрос версии 1 даёт `VERSION_CONFLICT` при очищенном retained-запросе, версия 3 применяется), трафик идёт по нужному релею (счётчики байт), после возврата wifi edge на него не возвращается; при остановке lte edge сообщает `all paths down` и сам возвращается на wifi |
+| `ci/stand_direct.py` | `python3 ci/stand_direct.py <edge>` | `PASS direct: start without the broker, telemetry and command, duplicates dropped, plaintext refused` | старт без брокера при `direct=`; телеметрия и команда по прямому каналу; повтор команды отбрасывается; открытые 54 байта отклоняются (`PLAINTEXT_FORBIDDEN`); кадр под чужим ключом (`bad tag`), с неизвестным keyId (`bad key`) и телеметрия вместо приказа (`bad frame`) отклоняются, UART молчит; повтор, запечатанный заново, тоже отбрасывается, дедуп общий для MQTT и прямого канала в обе стороны; после возврата брокера кадры снова идут по MQTT |
+
+`make bench` запускает `stand_restart.py` (host), `stand_paths.py` и `stand_direct.py` (`Makefile:64-66`); `make docker-check`
+вызывает `bench`. Вариант `EDGE=qemu` запускается в `stand.yml` (шаг «Order and restart against the image»).
+
+Ограничения:
+- `EDGE=qemu`: перед остановкой гостя пауза 8 с; это не обрыв питания.
+- `path=` и `direct=` в образе QEMU не подключены (`edge.init` их не пишет); прямой канал и два пути проверены на edge хоста.
+- Переключение путей в приложении не реализовано; `ci/stand_paths.py` проверяет только edge.
+
+Новые ключи `edge.conf`:
+- `path=<имя>:<хост>:<порт>`: до 4 путей к брокеру, в порядке файла. При наличии `path=` ключи `host=` и `port=` для соединения не используются.
+  Путь считается мёртвым после 3 с без соединения (отсчёт от закрытия соединения; при тихой потере связи без обрыва сокета её замечает keepalive, 30 с); назад на более приоритетный путь edge не возвращается, пока работает текущий; когда упали все пути, он пробует их заново раз в 10 с.
+- `direct=<адрес>:<порт>`: TCP-сервер прямого канала, до 4 клиентов; без `key=` не задаётся.
+  Открытые 54 байта запрещены; кадры клиентам уходят конвертом флага `0x01` с пустым AAD (92 байта).
+
+Переменные стенда и сборки:
+
+| Переменная | Где | Смысл |
+|---|---|---|
+| `STAND_EDGE_PATHS` | `lib.sh` | слова `имя:хост:порт` через пробел, по одной строке `path=` на каждое |
+| `STAND_EDGE_DIRECT` | `lib.sh` | `адрес:порт` для `direct=`; строка пишется всегда, без `STAND_EDGE_KEY` edge её отвергает |
+| `STAND_EDGE_STATE` | `lib.sh` | файл состояния конфигурации (`state=`) |
+| `QEMU_ROOTFS` | `yocto/run-qemu.sh` | только вместе с `IMAGE_DIR`: rootfs используется как есть, без распаковки и без `-snapshot`, поэтому состояние гостя переживает перезапуск |
+| `MES_SEQUENCE_STATE` | `ci/demo.py` | файл sequence эмулятора (`emulator/sequence_store.py`); по умолчанию `build/demo/sequence.state` |
+
+Новые строки журнала edge: `edge: broker not reachable: <ошибка>; direct channel only`, `edge: direct listening on <адрес>:<порт>`,
+`edge: direct client connected`, `edge: direct client closed: <причина>`, `edge: direct sent 54 bytes`,
+`edge: direct command to uart 54 bytes`, `edge: dropped direct command: <причина>`, `edge: dropped command: duplicate`,
+`edge: path <имя> down`, `edge: switched to path <имя> (<хост>:<порт>)`, `edge: all paths down`.
 
 ### Векторы контрактов
 

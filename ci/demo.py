@@ -34,6 +34,9 @@ import shell
 import stand
 
 BUNDLE = REPO / "build" / "stand-bundle"
+# An emulator with a PIN holds the app at the lock screen until it is typed; CI's 30 s would drop the app and with it
+# the `i` command (acceptance rc2, D-3).
+APP_PIN_WAIT_S = 180
 MOCK = REPO / "emulator" / "mocks" / "telemetry-v1.json"
 SEQUENCE_STATE = REPO / "build" / "demo" / "sequence.state"
 READY = "edge: reading frames from"
@@ -164,7 +167,8 @@ def start_edge(demo: Demo, work: Path, mode: str) -> None:
 def start_app(stack: ExitStack, demo: Demo, work: Path) -> None:
     android = stand.Android(BUNDLE / "app-debug.apk", work)
     try:
-        android.start(demo.broker)
+        android.start(demo.broker, APP_PIN_WAIT_S, lambda: print(
+            f"  приложение запущено; если на эмуляторе включён PIN, введите его (жду до {APP_PIN_WAIT_S} с) ..."))
         demo.android = android
     except stand.StandError as error:
         print(f"! приложение не запустилось: {error}\n  продолжаю без него")

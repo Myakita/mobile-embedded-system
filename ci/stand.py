@@ -152,8 +152,12 @@ class Android:
     def logcat(self) -> str:
         return self.adb("logcat", "-d", "-s", f"{LOG_TAG}:V", check=False)
 
-    def start(self, broker: "Broker") -> None:
-        """Fresh app data (empty dedup cache and database), config pushed, app running."""
+    def start(self, broker: "Broker", subscribe_wait: float = 30, on_launch=None) -> None:
+        """Fresh app data (empty dedup cache and database), config pushed, app running.
+
+        subscribe_wait is how long to wait for the app to subscribe once it is launched: 30 s is enough in CI, but an
+        emulator with a PIN holds the app at the lock screen until someone types it (make demo asks for more, D-3).
+        on_launch(), if given, is called right after the launch, before that wait."""
         self.adb("wait-for-device")
         self.adb("install", "-r", "-g", str(self.apk))
         self.adb("shell", "pm", "clear", PACKAGE)
@@ -177,7 +181,10 @@ class Android:
                  f"the emulator to reach the broker at {EMULATOR_HOST}:{port} (its network is down)")
         self.adb("logcat", "-c")
         self.adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
-        wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), 30, "the app to subscribe")
+        if on_launch is not None:
+            on_launch()
+        wait_for(lambda: f"Подписка оформлена на: {subscription}" in self.logcat(), subscribe_wait,
+                 "the app to subscribe")
 
     def broker_reachable(self, port: int) -> bool:
         """Can the emulator open a TCP connection to the broker? One probe a second: a connect that is refused

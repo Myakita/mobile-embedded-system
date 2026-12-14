@@ -1,8 +1,10 @@
 import struct
 import tempfile
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import demo
 
@@ -80,3 +82,27 @@ class InjectCommand(unittest.TestCase):
 
     def test_no_command_when_the_stand_wrote_no_app_files(self):
         self.assertIsNone(demo.inject_command(SimpleNamespace(broker=SimpleNamespace(), android=object(), env=self.ENV)))
+
+
+class AppWaitsForThePin(unittest.TestCase):
+    """Acceptance rc2, D-3: an emulator with a PIN holds the app at the lock screen, CI's 30 s dropped it."""
+
+    def test_demo_gives_the_app_far_more_than_ci_does(self):
+        calls = {}
+
+        class FakeAndroid:
+            def __init__(self, apk, work):
+                pass
+
+            def start(self, broker, subscribe_wait=30, on_launch=None):
+                calls["wait"], calls["on_launch"] = subscribe_wait, on_launch
+
+            def stop(self):
+                pass
+
+        demo_state = SimpleNamespace(broker=object(), android=None)
+        with mock.patch.object(demo.stand, "Android", FakeAndroid), ExitStack() as stack:
+            demo.start_app(stack, demo_state, Path("/tmp/x"))
+        self.assertGreaterEqual(calls["wait"], 120)
+        self.assertIsNotNone(calls["on_launch"])
+        self.assertIsNotNone(demo_state.android)

@@ -45,26 +45,26 @@ make docker-demo      # t — кадр, b — битый кадр, n 5 — се�
 
 ## Happy path: от стенда до приказа бойцу
 
-Командир выпускает код, боец входит по нему, телеметрия доходит до карты, командир отдаёт приказ. Всё на этой машине:
-два эмулятора Android (`emulator-5554` — командир, `emulator-5556` — боец), локальный брокер, `adb`, `mosquitto`, `openssl`,
-`python3` с `paho-mqtt` и `cryptography`. Подробности и разбор отказов — [docs/EMULATOR_ENROLL.md](docs/EMULATOR_ENROLL.md).
-Только стенд без приложения — `make demo` ([docs/DEMO.md](docs/DEMO.md)).
+Что нужно на машине: Android-эмулятор (`adb devices` показывает `emulator-5554`), `mosquitto`, `openssl`, `qemu`, `zstd`
+и `gh auth login` (один раз; без них стенд всё равно запустится, но проще). Весь стенд поднимает одна команда.
 
-| Шаг | Команда или действие | Что происходит |
-|---|---|---|
-| 1. PIN | `adb -s emulator-5554 shell locksettings set-pin 1234`, то же для `emulator-5556` | приложение закрыто, пока на телефоне нет блокировки экрана; на каждом запуске просит PIN `1234` |
-| 2. Брокер | `W=/tmp/mes-enroll; mkdir -p $W && . emulator/stand/lib.sh`<br>`stand_certs $W; stand_app_conf $W/broker.properties 10.0.2.2`<br>`STAND_APP_ROLE=commander stand_provision_conf $W/provision.properties 10.0.2.2`<br>`printf 'listener 8883 127.0.0.1\ncafile %s/certs/ca.crt\ncertfile %s/certs/server.crt\nkeyfile %s/certs/server.key\nallow_anonymous true\npersistence false\n' $W $W $W > $W/mosquitto.conf`<br>`mosquitto -c $W/mosquitto.conf &` | свои сертификаты, настройки для приложения и вход командира; брокер на `127.0.0.1:8883` (эмулятор видит компьютер как `10.0.2.2`). На Mac `mosquitto` лежит в `/opt/homebrew/sbin` |
-| 3. Командир | `PKG=com.example.mobile_embedded_system; D=/sdcard/Android/data/$PKG/files/stand`<br>`adb -s emulator-5554 install -r app-debug.apk` (со страницы Release; или `cd mobile_app && ./gradlew assembleDebug`)<br>`adb -s emulator-5554 shell pm clear $PKG; adb -s emulator-5554 shell mkdir -p $D`<br>`for f in provision.properties broker.properties certs/ca.crt; do adb -s emulator-5554 push $W/$f $D/; done`<br>`adb -s emulator-5554 shell am start -n $PKG/.MainActivity` | чистое приложение читает `provision.properties` один раз и входит командиром `userId` 1000; после PIN открывается карта со связью «ЭФИР (MQTT)». Если вместо карты экран «Подключение к сети», повторите `pm clear`, `push` и запуск |
-| 4. Код бойцу | на экране командира: «Устройства» → **ВЫПУСТИТЬ КОД**; `userId` `1002`, серийный номер `99881101`, роль «БОЕЦ» → **ВЫПУСТИТЬ** → **КОПИРОВАТЬ КОД** | приложение показывает код `MES2.…` (живёт 30 минут), QR и секрет `XXXX-XXXX-XXXX`; боец сразу попадает в иерархию, устройство закрепляется за ним |
-| 5. Боец | `adb -s emulator-5556 install -r app-debug.apk`; `adb -s emulator-5556 shell mkdir -p $D`<br>`adb -s emulator-5556 push $W/broker.properties $D/; adb -s emulator-5556 push $W/certs/ca.crt $D/`<br>`adb -s emulator-5556 shell am start -n $PKG/.MainActivity`, PIN, затем `ci/emu-code.sh emulator-5556` | боец не получает `provision.properties`: код из буфера компьютера попадает в его поле ссылкой `mes://enroll?code=…` |
-| 6. Вход бойца | в поле «СЕКРЕТ» ввести секрет с экрана командира → **ПОДКЛЮЧИТЬСЯ**; тап по «СВЯЗЬ: …» → «Эфир (MQTT)» | секрет вводят руками, он нигде не передаётся вместе с кодом; боец открывается на карте как `[1002]` |
-| 7. Телеметрия | `python3 ci/accept_inject.py good --provision $W/provision.properties --ca $W/certs/ca.crt --device-serial 99881101 --user 1002 --sequence 1001` | кадр с известными значениями (как его собрало бы устройство через edge) уходит в брокер; у командира на карточке [1002] температура 36.72 °C, пульс 84, давление 120/80. Следующий кадр — с большим `--sequence` |
-| 8. Приказ | у командира: «Карта» → долгое нажатие на панель бойца → «ПРИКАЗ» → «УДЕРЖАНИЕ ПОЗИЦИИ», подтвердить PIN | команда запечатывается и уходит бойцу; в «Устройства» → **ЖУРНАЛ ПРИКАЗОВ** статус «ОТПРАВЛЕНО», затем «ДОСТАВЛЕНО», после «ПРИНЯЛ» у бойца (вкладка «Приказы») — «ПОДТВЕРЖДЁН» |
-| 9. Убрать | `kill %1` (брокер); `rm -rf $W` | процессы и временные файлы с ключами стенда удаляются |
+1. Включите PIN на эмуляторе (один раз): `adb shell locksettings set-pin 1234`.
+2. Запустите стенд: `make demo`. Он сам поднимет брокер и edge, поставит приложение на эмулятор и войдёт командиром
+   (`userId` 1000). Когда напишет «приложение запущено», введите на эмуляторе PIN `1234`: откроется карта.
+3. Выпустите код бойцу: в приложении «Устройства» → **ВЫПУСТИТЬ КОД**, `userId` `1002`, серийный номер `99881101`,
+   роль «БОЕЦ» → **ВЫПУСТИТЬ**. Боец появится в иерархии. (Код и секрет нужны, только если бойца подключает второй
+   эмулятор: [docs/EMULATOR_ENROLL.md](docs/EMULATOR_ENROLL.md).)
+4. Отправьте телеметрию: в консоли `make demo` введите `t`. Строки `edge: published …` и `[userId], seq=N` показывают,
+   что кадр дошёл от edge до приложения. Команда `i` печатает готовую команду кадра с известными значениями:
+   запустите её во втором окне, и на карточке [1002] будет 36.72 °C, пульс 84, давление 120/80.
+5. Отдайте приказ: «Карта» → долгое нажатие на панель бойца → «ПРИКАЗ» → «УДЕРЖАНИЕ ПОЗИЦИИ», подтвердите PIN. В «Устройства»
+   → **ЖУРНАЛ ПРИКАЗОВ** статус сначала «ОТПРАВЛЕНО», потом «ДОСТАВЛЕНО».
+6. Выйдите: `q` в консоли `make demo`. Брокер, edge и временные файлы с ключами убираются сами.
 
-Телеметрию в реальной цепочке приносит edge из образа в QEMU (`make fullstand`, раздел 15.1): шаг 7 заменяет его,
-чтобы значения на карточке были известны заранее. В этом сценарии edge нет: приказ принимает приложение бойца. С edge из
-образа тот же приказ ещё и записывается в UART (`ci/stand_order.py` проверяет это без телефонов).
+Если нет эмулятора или QEMU, `make demo` покажет, что запущено, и пойдёт в упрощённом режиме (шаги 1, 3 и 5 тогда
+пропускаются). Режимы, команды `t`/`b`/`n`/`s`/`i`, разбор сообщений — [docs/DEMO.md](docs/DEMO.md). Два эмулятора
+(командир и боец, вход по коду, приказ с подтверждением) — [docs/EMULATOR_ENROLL.md](docs/EMULATOR_ENROLL.md); без
+телефонов вся цепочка проверяется командой `make fullstand`.
 
 ## Релизная сборка
 

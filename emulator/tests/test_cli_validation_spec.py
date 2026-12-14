@@ -571,6 +571,15 @@ class StdoutExpect(unittest.TestCase):
                 with self.assertRaisesRegex(CliError, "event.text: expected a nonempty string"):
                     validate(self.doc(**event))
 
+    def test_count_boundaries(self):
+        for ok in (1, 2, 1000):
+            with self.subTest(count=ok):
+                validate(self.doc(text="x", count=ok))
+        for bad in (0, 1001, -1, True):
+            with self.subTest(count=bad):
+                with self.assertRaises(CliError):
+                    validate(self.doc(text="x", count=bad))
+
     def test_timeout_boundaries(self):
         for ok in (0, 1, 3600000):
             with self.subTest(value=ok):
@@ -895,6 +904,16 @@ class WaitForOutput(unittest.TestCase):
         cli.execute_event({"action": "stdout.expect", "text": "boot ok", "timeout_ms": 100}, runtime)
         with self.assertRaises(CliError):
             cli.execute_event({"action": "stdout.expect", "text": "zzz", "timeout_ms": 30}, runtime)
+
+    def test_stdout_expect_count_waits_for_the_second_occurrence(self):
+        """E2E-05 flake: the scenario ended on the BAD_CRC line and the process was stopped before it published the
+        frame it had resynced to; count makes the scenario wait for that second line."""
+        runtime = {"log": self.log("published\n"), "process": self.Proc()}
+        cli.execute_event({"action": "stdout.expect", "text": "published", "timeout_ms": 50}, runtime)
+        with self.assertRaises(CliError):
+            cli.execute_event({"action": "stdout.expect", "text": "published", "count": 2, "timeout_ms": 50}, runtime)
+        runtime = {"log": self.log("published\nbad crc\npublished\n"), "process": self.Proc()}
+        cli.execute_event({"action": "stdout.expect", "text": "published", "count": 2, "timeout_ms": 50}, runtime)
 
 
 if __name__ == "__main__":

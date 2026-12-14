@@ -149,7 +149,7 @@ def validate(config: object) -> dict:
                "i2c.expect": {"register", "value"},
                "gpio.set": {"line", "value"},
                "gpio.expect": {"line", "value"},
-               "stdout.expect": {"text", "timeout_ms"}}
+               "stdout.expect": {"text", "timeout_ms", "count"}}
     peripheral = {"can", "uart", "i2c", "gpio"}
     for index, item in enumerate(events):
         event = fields(item, set().union(*allowed.values(), {"action", "after_ms"}), f"events[{index}]")
@@ -192,6 +192,8 @@ def validate(config: object) -> dict:
             if not isinstance(event.get("text"), str) or not event["text"]:
                 raise CliError("event.text: expected a nonempty string")
             number(event.get("timeout_ms", 5000), "event.timeout_ms", 3600000)
+            if number(event.get("count", 1), "event.count", 1000) < 1:
+                raise CliError("event.count: must be between 1 and 1000")
     return config
 
 
@@ -316,15 +318,17 @@ def can_send(interface: str, identifier: int, data: bytes, extended: bool = Fals
         channel.send(frame)
 
 
-def wait_for_output(log: Path, expected: str, timeout_ms: int, process: subprocess.Popen) -> None:
+def wait_for_output(log: Path, expected: str, timeout_ms: int, process: subprocess.Popen, count: int = 1) -> None:
+    """Wait until the process log holds `expected` at least `count` times (the log is searched whole, not consumed)."""
     deadline = time.monotonic() + timeout_ms / 1000
     while time.monotonic() <= deadline:
-        if expected in log.read_text(errors="replace"):
+        if log.read_text(errors="replace").count(expected) >= count:
             return
         if process.poll() is not None:
             break
         time.sleep(0.02)
-    raise CliError(f"process output did not contain {expected!r} within {timeout_ms} ms")
+    suffix = f" {count} times" if count > 1 else ""
+    raise CliError(f"process output did not contain {expected!r}{suffix} within {timeout_ms} ms")
 
 
 def uart_expect(event: dict, runtime: dict) -> None:
@@ -383,7 +387,8 @@ def execute_event(event: dict, runtime: dict) -> None:
         if actual != expected:
             raise CliError(f"GPIO line {line}: expected {expected}, got {actual}")
     elif action == "stdout.expect":
-        wait_for_output(runtime["log"], event["text"], event.get("timeout_ms", 5000), runtime["process"])
+        wait_for_output(runtime["log"], event["text"], event.get("timeout_ms", 5000), runtime["process"],
+                        number(event.get("count", 1), "event.count", 1000))
 
 
 def run_scenario(config: dict) -> None:

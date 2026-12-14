@@ -1,0 +1,2 @@
+=== stand_acl (EDGE_BIN=build/docker/rpi-app/edge)
+PASS device ID checks, broker grants, foreign network isolation and ACL reload

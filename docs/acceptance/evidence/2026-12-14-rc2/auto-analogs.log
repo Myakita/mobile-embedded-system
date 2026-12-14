@@ -1,0 +1,15 @@
+=== stand_config
+PASS version 5: APPLIED 5
+PASS version 3: ERROR 5 VERSION_CONFLICT
+PASS restart: version 5 survived, an older request is refused
+PASS config channel: applied only after the answer, rules, ACL, retained request, restart
+=== stand_acl
+RuntimeError: cli.py run exited with 1:
+UART sensor: /tmp/mes-emulator-bnxy_h9v/sensor
+ci/stand-edge.sh: line 12: EDGE_BIN: EDGE_BIN: path of the built edge binary
+emulator-cli: events[0] (stdout.expect): process output did not contain 'edge: reading frames from' within 180000 ms
+=== stand_direct
+PASS broker gone: telemetry still reaches the direct client
+PASS broker again: telemetry once at the observer, once at the direct client
+PASS refused, UART silent: plaintext order, bad tag, unknown keyId, telemetry instead of an order
+PASS direct: start without the broker, telemetry and command, duplicates dropped, plaintext refused

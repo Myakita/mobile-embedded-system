@@ -1,0 +1,11 @@
+PASS version 2: APPLIED 2
+PASS version 2 applied before the restart
+PASS two telemetry frames before the restart, sequences [1, 2]
+PASS edge restored version 2 from its state file
+PASS version 1: ERROR 2 VERSION_CONFLICT
+PASS after the restart version 1 is refused VERSION_CONFLICT (no retained request was left)
+PASS version 3: APPLIED 3
+PASS version 3 applied after the restart
+PASS sequence goes on across the restart: [1, 2, 3, 4]
+PASS restart (qemu): config version and sequence survived
+exit=0

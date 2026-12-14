@@ -1,0 +1,28 @@
+==> local bundle build/rollback
+app-debug.apk: OK
+app-release.apk: OK
+bzImage: OK
+image-revisions.txt: OK
+revisions.txt: OK
+rootfs.ext4.zst: OK
+system=493986922143e652e8edab5e62ab29683ac8d10c
+mobile_app=665782cb407311e12a74c1f2e802841225803314
+protocol=bfc5241b9d3a1a2ec432154cc85601a09075e48a
+image_run=49147245086
+stand_run=49148039410
+system=493986922143e652e8edab5e62ab29683ac8d10c
+image_run=49147245086
+built=2026-12-13T18:37:16Z
+==> ANDROID=skip: scenarios without the app
+==> scenarios (EDGE=qemu, image from the bundle)
+PASS E2E-01-telemetry (7.2 s)
+     broker got 54 bytes on mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 at QoS 0
+PASS E2E-02-bad-version (5.6 s)
+     broker got 54 bytes on mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 at QoS 0
+PASS E2E-03-command-qos (5.6 s)
+     broker got 54 bytes on mesh-a/7F10/21A0/command/to/000000007A831204/from/0000000019AA0221 at QoS 1
+PASS E2E-04-unknown-message-type (5.8 s)
+     broker got 54 bytes on mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 at QoS 0
+PASS E2E-05-short-frame-resync (5.8 s)
+     broker got 54 bytes on mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 at QoS 0
+     broker got 54 bytes on mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 at QoS 0

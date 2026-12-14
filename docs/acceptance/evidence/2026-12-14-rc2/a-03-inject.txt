@@ -1,0 +1,2 @@
+good: 92 bytes to mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000005F4108D, sequence 1102, user 1003
+good: 92 bytes to mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000005F4108D, sequence 1103, user 1002

@@ -1,0 +1,16 @@
+PASS version 2: APPLIED 2
+PASS а) version 2 applied over wifi
+PASS б) telemetry frame over wifi reaches the broker, none over lte
+PASS в) wifi down: edge switched to path lte
+PASS version 1: ERROR 2 VERSION_CONFLICT
+PASS г) version 1 refused VERSION_CONFLICT: the state is kept, and no retained request is left
+PASS version 3: APPLIED 3
+PASS д) version 3 applied: edge hears the commander over lte
+PASS е) telemetry frame over lte reaches the broker, none over wifi
+PASS ж) wifi up again: no switch back
+PASS з) telemetry frame after the switch goes over lte, none over wifi
+PASS и) lte down: edge reports all paths down
+PASS version 3: APPLIED 3
+PASS к) wifi back: edge switched to path wifi by itself and heard the commander again
+PASS л) telemetry frame after the return goes over wifi and reaches the broker
+PASS ip paths: wifi -> lte, config kept, no switch back

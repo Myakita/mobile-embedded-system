@@ -1,0 +1,2 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuite name="stand" tests="5" failures="0"><testcase classname="e2e" name="E2E-01-telemetry" time="7.25" /><testcase classname="e2e" name="E2E-02-bad-version" time="5.63" /><testcase classname="e2e" name="E2E-03-command-qos" time="5.60" /><testcase classname="e2e" name="E2E-04-unknown-message-type" time="5.78" /><testcase classname="e2e" name="E2E-05-short-frame-resync" time="5.78" /></testsuite>

@@ -1,0 +1,19 @@
+EDGE_BIN=build/rpi-app/edge python3 ci/demo.py
+Что будет запущено:
+  брокер MQTT (TLS, только 127.0.0.1)    да
+  edge                                   образ Linux в QEMU
+  приложение Android                     emulator-5554
+uart:sensor: /var/folders/41/phh5jhws5lq8jf_h3fg6jsyw0000gp/T/mes-uart-40kt2vss/sensor
+  загружаю образ в QEMU (на Mac без KVM — несколько секунд) ...
+! приложение не запустилось: timed out after 30 s waiting for the app to subscribe
+  продолжаю без него
+
+Готово. Брокер, edge запущены.
+Команды:
+  t [ключ=значение ...]   телеметрия, например: t pulseBpm=130 temperatureX100=3900
+  b                       битый кадр (версия 2): edge должен его отбросить, брокер промолчать
+  n [N]                   серия из N кадров (по умолчанию 5)
+  s                       что сейчас запущено
+  i                       команда ci/accept_inject.py для этого стенда (кадр с известными значениями, Р-06)
+  h                       эта подсказка          q   выход (всё остановится)
+demo> down uart:sensor

@@ -1,0 +1,5 @@
+12-14 05:03:11.582   570  2313 W AS.PlaybackActivityMon: No piid assigned for invalid/internal port id 16
+12-14 05:03:13.849   570  2307 D AccessibilityManagerService: changeCurrentUserForTestAutomationIfNeededLocked(0): ignoring because device doesn't support visible background users
+12-14 05:03:14.875   570  1785 D AccessibilityManagerService: restoreCurrentUserForTestAutomationIfNeededLocked(): ignoring because device doesn't support visible background users
+12-14 05:04:50.252  4580  5039 D MqttTransport: Успешно расшифрован пакет по keyId=1
+12-14 05:04:50.259  4580  5039 E MqttTransport: ОШИБКА ПРИВЯЗКИ (AC-01.3, UNBOUND): устройство [99881101], пакет с userId=1002

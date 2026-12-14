@@ -1,0 +1,28 @@
+EDGE_BIN=build/rpi-app/edge python3 ci/demo.py
+Что будет запущено:
+  брокер MQTT (TLS, только 127.0.0.1)    да
+  edge                                   образ Linux в QEMU
+  приложение Android                     emulator-5554
+uart:sensor: <tmp>
+  загружаю образ в QEMU (на Mac без KVM — несколько секунд) ...
+
+Готово. Брокер, edge, приложение запущены.
+Команды:
+  t [ключ=значение ...]   телеметрия, например: t pulseBpm=130 temperatureX100=3900
+  b                       битый кадр (версия 2): edge должен его отбросить, брокер промолчать
+  n [N]                   серия из N кадров (по умолчанию 5)
+  s                       что сейчас запущено
+  i                       команда ci/accept_inject.py для этого стенда (кадр с известными значениями, Р-06)
+  h                       эта подсказка          q   выход (всё остановится)
+demo>   edge: qemu; брокер: 127.0.0.1:8883, корень mesh-a/7F10/21A0; приложение: да
+demo>   В другом окне терминала, из корня репозитория (каждый запуск — новый sequence по умолчанию):
+  python3 ci/accept_inject.py good --user 1002 --provision <tmp> --ca <tmp> --mqtt-user edge --mqtt-password <hidden>
+  Другой вид кадра — вместо `good` одно из: wrong-key, bad-tag, check-in-response.
+demo>   edge: qemu; брокер: 127.0.0.1:8883, корень mesh-a/7F10/21A0; приложение: да
+demo> -> телеметрия seq=1
+  брокер      mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 (92 байт, QoS 0)
+  брокер      mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221 (54 байт, QoS 0, совпадает с отправленным)
+  edge        edge: published 54 bytes to mesh-a/7F10/21A0/telemetry/to/000000007A831204/from/0000000019AA0221
+  приложение  [1002], seq=7001
+  приложение  [1001], seq=1
+demo> 

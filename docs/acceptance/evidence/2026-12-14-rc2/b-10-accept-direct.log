@@ -1,0 +1,349 @@
+docker build -q -f ci/dev.Dockerfile -t mes-dev .
+sha256:faf69197b68aefabe7f5a48799cd54adc4c1fd0a2ce2c45940226818ae63b980
+docker run --rm -p 127.0.0.1:9100:9100 -v "/Users/n.mokrushin/Desktop/repo/mobile-embedded-system/.claude/worktrees/accept-rc2-31e6ac":/repo mes-dev sh -c "make build BUILD_DIR=build/docker && exec python3 ci/accept_direct.py build/docker/rpi-app/edge --provision build/accept-direct/provision.properties --port 9100"
+cmake -S . -B build/docker
+-- The CXX compiler identification is GNU 13.3.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Found PkgConfig: /usr/bin/pkg-config (found version "1.8.1") 
+-- Checking for module 'libgpiodcxx>=2.0'
+--   Found libgpiodcxx, version 2.3.1
+-- Checking for module 'libmosquitto'
+--   Found libmosquitto, version 2.0.18
+-- Checking for module 'json-c'
+--   Found json-c, version 0.17
+-- Found OpenSSL: /usr/lib/aarch64-linux-gnu/libcrypto.so (found version "3.0.13") found components: Crypto 
+-- Configuring done (0.3s)
+-- Generating done (0.2s)
+-- Build files have been written to: /repo/build/docker
+cmake --build build/docker -j
+gmake[1]: Entering directory '/repo/build/docker'
+gmake[2]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+[  4%] Building CXX object emulator/CMakeFiles/periph.dir/interface/uart.cpp.o
+[  6%] Building CXX object emulator/CMakeFiles/periph.dir/interface/i2c.cpp.o
+[  6%] Building CXX object emulator/CMakeFiles/periph.dir/interface/can.cpp.o
+[  6%] Building CXX object emulator/CMakeFiles/periph.dir/interface/gpio.cpp.o
+[  7%] Linking CXX static library libperiph.a
+gmake[3]: Leaving directory '/repo/build/docker'
+[  7%] Built target periph
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+[ 21%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/telemetry.cpp.o
+[ 19%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/config_msg.cpp.o
+[ 19%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/broker_config.cpp.o
+[ 19%] Building CXX object emulator/tests/CMakeFiles/test_devices.dir/test_devices.cpp.o
+[ 19%] Building CXX object emulator/tests/CMakeFiles/test_errors.dir/test_errors.cpp.o
+[ 19%] Building CXX object emulator/tests/CMakeFiles/test_uart_pty.dir/test_uart_pty.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/lmash.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/direct_framing.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/mqtt.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/link.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/envelope.cpp.o
+[ 19%] Building CXX object emulator/CMakeFiles/emulator-example.dir/example.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/ip_paths.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/broker_link.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/uart_framing.cpp.o
+[ 31%] Building CXX object rpi-app/CMakeFiles/edge_core.dir/direct_server.cpp.o
+[ 33%] Linking CXX executable test_uart_pty
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 33%] Built target test_uart_pty
+[ 34%] Linking CXX executable test_errors
+[ 36%] Linking CXX executable emulator-example
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 36%] Built target test_errors
+[ 37%] Linking CXX executable test_devices
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 37%] Built target emulator-example
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 37%] Built target test_devices
+[ 39%] Linking CXX static library libedge_core.a
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 39%] Built target edge_core
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+gmake[3]: Entering directory '/repo/build/docker'
+[ 51%] Building CXX object rpi-app/tests/CMakeFiles/test_direct_server.dir/test_direct_server.cpp.o
+[ 51%] Building CXX object rpi-app/tests/CMakeFiles/test_broker_config_keys.dir/test_broker_config_keys.cpp.o
+[ 51%] Building CXX object rpi-app/tests/CMakeFiles/test_lmash_edge.dir/test_lmash_edge.cpp.o
+[ 51%] Building CXX object rpi-app/tests/CMakeFiles/test_telemetry.dir/test_telemetry.cpp.o
+[ 51%] Building CXX object rpi-app/CMakeFiles/edge.dir/main.cpp.o
+[ 65%] Building CXX object rpi-app/tests/CMakeFiles/test_ip_paths.dir/test_ip_paths.cpp.o
+[ 65%] Building CXX object rpi-app/CMakeFiles/edge.dir/bench_position.cpp.o
+[ 65%] Building CXX object rpi-app/tests/CMakeFiles/test_link.dir/test_link.cpp.o
+[ 65%] Building CXX object rpi-app/tests/CMakeFiles/test_dedup.dir/test_dedup.cpp.o
+[ 65%] Building CXX object rpi-app/tests/CMakeFiles/test_mqtt_edge.dir/test_mqtt_edge.cpp.o
+[ 65%] Building CXX object rpi-app/tests/CMakeFiles/test_uart_framing.dir/test_uart_framing.cpp.o
+[ 65%] Building CXX object rpi-app/CMakeFiles/edge.dir/bench_config.cpp.o
+[ 65%] Building CXX object rpi-app/CMakeFiles/edge.dir/bench_envelope.cpp.o
+[ 65%] Building CXX object rpi-app/CMakeFiles/edge.dir/bench_temperature.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_lmash_ack.dir/test_lmash_ack.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_direct_framing.dir/test_direct_framing.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_config_msg.dir/test_config_msg.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_telemetry_edge.dir/test_telemetry_edge.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_lmash.dir/test_lmash.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_envelope.dir/test_envelope.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_broker_config_edge.dir/test_broker_config_edge.cpp.o
+[ 72%] Building CXX object rpi-app/tests/CMakeFiles/test_broker_config.dir/test_broker_config.cpp.o
+[ 74%] Linking CXX executable test_dedup
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 74%] Built target test_dedup
+[ 75%] Linking CXX executable test_telemetry
+[ 77%] Linking CXX executable test_lmash
+[ 78%] Linking CXX executable test_ip_paths
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 78%] Built target test_telemetry
+[ 80%] Linking CXX executable test_lmash_ack
+[ 81%] Linking CXX executable test_telemetry_edge
+[ 83%] Linking CXX executable test_uart_framing
+[ 86%] Linking CXX executable test_broker_config
+[ 87%] Linking CXX executable test_direct_framing
+[ 89%] Linking CXX executable test_broker_config_keys
+[ 89%] Linking CXX executable test_lmash_edge
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 90%] Linking CXX executable test_broker_config_edge
+[ 90%] Built target test_lmash
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 90%] Built target test_ip_paths
+[ 90%] Built target test_lmash_ack
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 90%] Built target test_telemetry_edge
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 92%] Linking CXX executable test_mqtt_edge
+[ 92%] Built target test_uart_framing
+gmake[3]: Leaving directory '/repo/build/docker'
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 92%] Built target test_lmash_edge
+[ 92%] Built target test_direct_framing
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 92%] Built target test_broker_config
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 93%] Linking CXX executable test_config_msg
+[ 95%] Linking CXX executable test_envelope
+[ 95%] Built target test_broker_config_keys
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 95%] Built target test_broker_config_edge
+[ 96%] Linking CXX executable test_link
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 96%] Built target test_mqtt_edge
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 96%] Built target test_envelope
+[ 98%] Linking CXX executable test_direct_server
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 98%] Built target test_config_msg
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 98%] Built target test_link
+gmake[3]: Leaving directory '/repo/build/docker'
+[ 98%] Built target test_direct_server
+[100%] Linking CXX executable edge
+gmake[3]: Leaving directory '/repo/build/docker'
+[100%] Built target edge
+gmake[2]: Leaving directory '/repo/build/docker'
+gmake[1]: Leaving directory '/repo/build/docker'
+edge: broker not reachable: setup: A TLS error occurred.; direct channel only
+edge: config state version 0
+edge: direct listening on 0.0.0.0:9100
+edge: reading frames from /dev/pts/0
+В приложении (бейдж связи → «Прямое Wi-Fi (устройство)») введите 10.0.2.2:9100
+Телеметрия каждые 3 с. Ctrl-C останавливает edge.
+телеметрия в UART: sequence 1
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 2
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 3
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 4
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 5
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 6
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 7
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 8
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 9
+edge: publish failed: MQTT client is not open
+edge: direct client connected
+телеметрия в UART: sequence 10
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 11
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 12
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 13
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 14
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 15
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 16
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 17
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 18
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 19
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 20
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+edge: direct command to uart 54 bytes
+приказ дошёл до UART: 01010200040200000025331f6be803000000000000e8030000000000002102aa19000000000000000000000000000000000000000000
+телеметрия в UART: sequence 21
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 22
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 23
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 24
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 25
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+edge: direct command to uart 54 bytes
+приказ дошёл до UART: 01010300040300000035331f6be803000000000000e8030000000000002102aa19000000000000000000000000000000000000000000
+телеметрия в UART: sequence 26
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 27
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 28
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 29
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 30
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 31
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 32
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 33
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 34
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 35
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 36
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 37
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 38
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 39
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 40
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 41
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 42
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 43
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 44
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
+телеметрия в UART: sequence 45
+edge: direct sent 54 bytes
+edge: publish failed: MQTT client is not open
